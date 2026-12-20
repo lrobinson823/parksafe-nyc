@@ -1,0 +1,99 @@
+import type { Period, Rule } from "./api";
+
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const END_OF_DAY = 24 * 60;
+
+// 570 -> "9:30 AM"
+export function formatMinute(minute: number): string {
+  if (minute === 0 || minute === END_OF_DAY) return "midnight";
+  if (minute === 12 * 60) return "noon";
+  const hour = Math.floor(minute / 60);
+  const rest = minute % 60;
+  const clock = `${hour % 12 || 12}${rest ? `:${String(rest).padStart(2, "0")}` : ""}`;
+  return `${clock} ${hour < 12 ? "AM" : "PM"}`;
+}
+
+// [1, 2, 3, 4, 5] -> "Mon–Fri", [1, 4] -> "Mon, Thu"
+export function formatDays(days: number[]): string {
+  if (days.length === 7) return "Every day";
+  const first = days[0]!;
+  const last = days.at(-1)!;
+  const isRun = days.length > 2 && last - first === days.length - 1;
+  return isRun
+    ? `${DAY_NAMES[first]}–${DAY_NAMES[last]}`
+    : days.map((day) => DAY_NAMES[day]).join(", ");
+}
+
+// "Mon–Fri 7 AM–10 AM, 4 PM–7 PM"
+export function formatPeriods(periods: Period[]): string {
+  // The API splits overnight rules at midnight. Join them again: "10 PM–5 AM"
+  const evening = periods.find((p) => p.endMinute === END_OF_DAY && p.startMinute > 0);
+  const morning = periods.find((p) => p.startMinute === 0 && p.endMinute < END_OF_DAY);
+  const isOvernight = evening?.days.length === 7 && morning?.days.length === 7;
+  const joined = isOvernight
+    ? [
+        ...periods.filter((p) => p !== evening && p !== morning),
+        { ...evening, endMinute: morning.endMinute },
+      ]
+    : periods;
+
+  const byDays = new Map<string, string[]>();
+  for (const { days, startMinute, endMinute } of joined) {
+    const allDay = startMinute === 0 && endMinute === END_OF_DAY;
+    const times = allDay ? "all day" : `${formatMinute(startMinute)}–${formatMinute(endMinute)}`;
+    byDays.set(formatDays(days), [...(byDays.get(formatDays(days)) ?? []), times]);
+  }
+  const groups = [...byDays].map(([days, times]) => `${days} ${times.join(", ")}`);
+  return groups.join("; ").replace("Every day all day", "At all times");
+}
+
+const CATEGORY_LABELS = {
+  STREET_CLEANING: "No parking: street cleaning",
+  NO_PARKING: "No parking",
+  NO_STANDING: "No standing",
+  NO_STOPPING: "No stopping",
+  METERED: "Metered parking",
+  TIME_LIMIT: "Time-limited parking",
+  LOADING_ONLY: "Loading only",
+  RESERVED: "Reserved vehicles only",
+};
+
+export function formatRuleTitle(rule: Rule): string {
+  if (!rule.category) return "Check this sign yourself";
+  const label = CATEGORY_LABELS[rule.category];
+  const extras = [
+    rule.commercialOnly && rule.category !== "LOADING_ONLY" && "commercial vehicles only",
+    rule.limitMinutes && `${rule.limitMinutes / 60} hour limit`,
+  ].filter(Boolean);
+  return [label, ...extras].join(", ");
+}
+
+// "Until 10:30 AM", "Starts Thu 9 AM"
+export function formatChange(rule: Rule, today: number): string | null {
+  if (!rule.changesAt || rule.active === null) return null;
+  const { day, minute } = rule.changesAt;
+  const dayName = day === today ? "" : `${DAY_NAMES[day]} `;
+  return `${rule.active ? "Until" : "Starts"} ${dayName}${formatMinute(minute)}`;
+}
+
+// "WEST   74 STREET" -> "West 74 Street"
+export function formatStreet(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/(^|[\s/-])([a-z])/g, (_match, before: string, letter: string) => before + letter.toUpperCase());
+}
+
+// "pay by cell zone" from "payByCellZone"
+export function formatFieldName(key: string): string {
+  const words = key.replace(/([a-z])([A-Z0-9])/g, "$1 $2").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+export function formatFieldValue(value: unknown): string | null {
+  if (Array.isArray(value)) return value.length ? value.join(", ") : null;
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (value === null || value === undefined || value === "" || value === 0) return null;
+  return String(value).trim();
+}

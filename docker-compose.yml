@@ -1,0 +1,23 @@
+# Local Postgres for development. Start with: npm run db:up
+name: parksafe-nyc
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: parksafe
+      POSTGRES_PASSWORD: parksafe
+      POSTGRES_DB: parksafe
+    ports:
+      # 5433 on this machine, because halo-challenges already uses 5432.
+      # Bound to 127.0.0.1 so other devices on the network can't reach it.
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U parksafe"]
+      interval: 1s
+      retries: 30
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:

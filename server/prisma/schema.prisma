@@ -1,0 +1,146 @@
+// Each `model` is a table. `@map` / `@@map` keep the Postgres names snake_case
+// while the TypeScript side uses camelCase.
+//
+// After changing this file: `npm run db:migrate`.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum SignCategory {
+  STREET_CLEANING
+  NO_PARKING // Dropping off people or goods is allowed
+  NO_STANDING // Only dropping off people is allowed
+  NO_STOPPING
+  METERED
+  TIME_LIMIT // Free parking with a longest stay
+  LOADING_ONLY
+  RESERVED // Police, ambulances, taxis, carshare...
+}
+
+// One row per distinct sign text. Hundreds of thousands of signs share a few
+// thousand texts, so each text is parsed once and the signs point at the result.
+model SignRule {
+  id             Int           @id @default(autoincrement())
+  description    String        @unique // NYC's original text, kept to show or re-parse
+  // Why the text couldn't be parsed. null = parsed, and the fields below are set.
+  parseError     String?       @map("parse_error")
+  category       SignCategory?
+  // When it applies: [{ days, startMinute, endMinute }], see Period in parse-sign.ts.
+  // All in NYC time. days: 0 = Sunday ... 6 = Saturday, same as getDay().
+  periods        Json          @default("[]")
+  schoolDaysOnly Boolean       @default(false) @map("school_days_only")
+  commercialOnly Boolean       @default(false) @map("commercial_only")
+  limitMinutes   Int?          @map("limit_minutes") // Longest stay
+
+  signs Sign[]
+
+  @@map("sign_rules")
+}
+
+// One row per physical sign. The import replaces this whole table, so ids are
+// not stable: don't reference them from other tables.
+model Sign {
+  id                 Int      @id @default(autoincrement())
+  ruleId             Int      @map("rule_id")
+  orderNumber        String   @map("order_number")
+  signCode           String   @map("sign_code")
+  borough            String
+  onStreet           String   @map("on_street")
+  // Which roadway, when a street has several (e.g. "W RDWY", "N S/R" = service road)
+  onStreetSuffix     String?  @map("on_street_suffix")
+  fromStreet         String   @map("from_street")
+  toStreet           String   @map("to_street")
+  sideOfStreet       String   @map("side_of_street") // N, S, E or W
+  distanceFeet       Float    @map("distance_feet") // From the from_street intersection
+  arrowDirection     String?  @map("arrow_direction") // null on most signs
+  // null when NYC gives no coordinates (about 5% of signs)
+  latitude           Float?
+  longitude          Float?
+
+  rule SignRule @relation(fields: [ruleId], references: [id])
+
+  @@index([latitude, longitude])
+  @@index([ruleId])
+  @@map("signs")
+}
+
+// One row per successful import: how fresh the data is, and the baseline the
+// next import compares its size against.
+model ImportRun {
+  id            Int      @id @default(autoincrement())
+  finishedAt    DateTime @default(now()) @map("finished_at") @db.Timestamptz
+  signCount     Int      @map("sign_count")
+  unparsedCount Int      @map("unparsed_count")
+
+  @@map("import_runs")
+}
+
+// Everything on the map besides signs. Points go in `places`, lines in
+// `street_segments`.
+enum LayerKind {
+  SUBWAY_STATION
+  BUS_STOP
+  PARKING_METER
+  LINKNYC_KIOSK
+  HYDRANT
+  CARSHARE_SPACE
+  SUBWAY_ENTRANCE
+  RESTROOM
+  EV_CHARGER
+  BUS_LANE
+  METER_RATE
+  STREET_CLOSURE
+}
+
+// The import replaces all rows of a kind, so ids are not stable: don't
+// reference them from other tables.
+model Place {
+  id        Int       @id @default(autoincrement())
+  kind      LayerKind
+  sourceId  String    @map("source_id") // The source's own id. Not always unique.
+  name      String
+  details   Json // Extra fields, different for each kind: see src/lib/places.ts
+  latitude  Float
+  longitude Float
+
+  @@index([kind, latitude, longitude])
+  @@map("places")
+}
+
+// Stretches of street. Ids are not stable, same as places.
+model StreetSegment {
+  id           Int       @id @default(autoincrement())
+  kind         LayerKind
+  sourceId     String    @map("source_id") // The source's own id. Not always unique.
+  street       String
+  details      Json // Different for each kind: see src/lib/street-segments.ts
+  startsOn     DateTime? @map("starts_on") @db.Date // Closures only
+  endsOn       DateTime? @map("ends_on") @db.Date // Closures only, inclusive
+  lines        Json // GeoJSON MultiLineString coordinates: [longitude, latitude]
+  // The box around the lines, to find segments near a point quickly
+  minLatitude  Float     @map("min_latitude")
+  maxLatitude  Float     @map("max_latitude")
+  minLongitude Float     @map("min_longitude")
+  maxLongitude Float     @map("max_longitude")
+
+  @@index([kind, minLatitude, minLongitude])
+  @@map("street_segments")
+}
+
+// One row per successful import of one layer: how fresh that layer is.
+model LayerImportRun {
+  id         Int       @id @default(autoincrement())
+  kind       LayerKind
+  finishedAt DateTime  @default(now()) @map("finished_at") @db.Timestamptz
+  rowCount   Int       @map("row_count")
+
+  @@index([kind, id])
+  @@map("layer_import_runs")
+}

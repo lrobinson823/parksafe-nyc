@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest";
+import { parseSign } from "./parse-sign";
+
+const BROOM = "NO PARKING (SANITATION BROOM SYMBOL)";
+
+function rule(days: number[], startMinute: number, endMinute: number) {
+  return {
+    ok: true,
+    rule: {
+      category: "STREET_CLEANING",
+      periods: [{ days, startMinute, endMinute }],
+      schoolDaysOnly: false,
+      commercialOnly: false,
+      limitMinutes: null,
+    },
+  };
+}
+
+const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+const WEEKDAYS = [1, 2, 3, 4, 5];
+const MON_TO_SAT = [1, 2, 3, 4, 5, 6];
+const ALWAYS = [{ days: ALL_DAYS, startMinute: 0, endMinute: 1440 }];
+
+describe("parseSign", () => {
+  // Every text here is copied from the real dataset.
+  it.each([
+    ["two days", `${BROOM} MONDAY THURSDAY 9AM-10:30AM <-> (SUPERSEDES SP-413C)`, rule([1, 4], 540, 630)],
+    ["crossing noon", `${BROOM} TUESDAY FRIDAY 11:30AM-1PM --> (SUPERSEDES SP-361CA)`, rule([2, 5], 690, 780)],
+    ["ending at noon", `${BROOM} 10:30AM TO NOON FRI <----> (SUPERSEDED BY PS-162B)`, rule([5], 630, 720)],
+    ["from midnight", `${BROOM} MOON & STARS (SYMBOLS) MONDAY MIDNIGHT-3AM --> (SUPERSEDES SP-351CA)`, rule([1], 0, 180)],
+    ["every day but Sunday", `${BROOM} 7:30AM-8AM EXCEPT SUNDAY <->`, rule([1, 2, 3, 4, 5, 6], 450, 480)],
+    ["a range of days", `${BROOM} MONDAY-FRIDAY 7AM-8AM <->`, rule([1, 2, 3, 4, 5], 420, 480)],
+    ["AM written once", `${BROOM} 9:30-11AM TUES & FRI W/SINGLE ARROW (SUPERSEDED BY SP-63CA)`, rule([2, 5], 570, 660)],
+    ["a misspelled day", `${BROOM} MONDAY WEDNESDAY THURDAY 9:30AM-11AM --> (SUPERSEDES SP-691CA)`, rule([1, 3, 4], 570, 660)],
+  ])("reads %s", (_name, text, expected) => {
+    expect(parseSign(text)).toEqual(expected);
+  });
+
+  it.each([
+    ["no days or times", `${BROOM} <-> (SUPERSEDES SP-864C)`],
+    ["a garbled time", `${BROOM} SATURDAY 11:30AM-1 M --> (SUPERSEDES SP-409CA)`],
+    ["an unknown day, instead of dropping it", `${BROOM} MONDAY THRSDY 9AM-10:30AM <->`],
+    ["an unknown extra condition", `${BROOM} MONDAY 9AM-10:30AM SCHOOL DAYS <->`],
+    ["no times on a street-cleaning sign", `${BROOM} ANYTIME <->`],
+    ["AM written once across noon", `${BROOM} 11-1PM MON <->`],
+  ])("refuses %s", (_name, text) => {
+    expect(parseSign(text).ok).toBe(false);
+  });
+});
+
+describe("other kinds of sign", () => {
+  it.each([
+    ["NO STANDING ANYTIME --> (SUPERSEDES SP-1044BA, SP-10BA, SP-216BA & SP-270BA)", { category: "NO_STANDING", periods: ALWAYS }],
+    ["BUS STOP SIGN (BUS & HANDICAP SYMBOLS) NO STANDING W/ SINGLE ARROW", { category: "NO_STANDING", periods: ALWAYS }],
+    ["NO STANDING FIRE ZONE --> (SUPERSEDES SP-453BA)", { category: "NO_STANDING", periods: ALWAYS }],
+    ["TRUCK (SYMBOL) TRUCK LOADING ONLY --> (SUPERSEDES SP-3BA & SP-83BA)", { category: "LOADING_ONLY", periods: ALWAYS, commercialOnly: true }],
+    ["STAR (SYMBOL) AVO POLICE DEPARTMENT <-> (SUPERSEDES PS-31E)", { category: "RESERVED", periods: ALWAYS }],
+    ["NO STANDING SCHOOL DAYS 7AM-4PM <-> (SUPERSEDES SP-279C)", { category: "NO_STANDING", schoolDaysOnly: true, periods: [{ days: WEEKDAYS, startMinute: 420, endMinute: 960 }] }],
+    ["3 HMP COMMERCIAL VEHICLES ONLY MONDAY-FRIDAY 7AM-6PM <-> (SUPERSEDES PS-17C)", { category: "METERED", commercialOnly: true, limitMinutes: 180, periods: [{ days: WEEKDAYS, startMinute: 420, endMinute: 1080 }] }],
+    ["2 HOUR PARKING 8AM-7PM EXCEPT SUNDAY <-> (SUPERSEDES R7-128R)", { category: "TIME_LIMIT", limitMinutes: 120, periods: [{ days: MON_TO_SAT, startMinute: 480, endMinute: 1140 }] }],
+    [
+      "NO STANDING MONDAY-FRIDAY 7AM-10AM 4PM-7PM <-> (SUPERSEDES SP-1120B)",
+      { periods: [{ days: WEEKDAYS, startMinute: 420, endMinute: 600 }, { days: WEEKDAYS, startMinute: 960, endMinute: 1140 }] },
+    ],
+    [
+      "6 HMP MONDAY-FRIDAY 6PM-MIDNIGHT SATURDAY 8AM-MIDNIGHT <-> (SUPERSEDES  PS-198C)",
+      { periods: [{ days: WEEKDAYS, startMinute: 1080, endMinute: 1440 }, { days: [6], startMinute: 480, endMinute: 1440 }] },
+    ],
+    [
+      "MOON & STARS (SYMBOLS) NO STANDING 10PM-5AM ALL DAYS <-> (SUPERSEDES SP-330B)",
+      { periods: [{ days: ALL_DAYS, startMinute: 1320, endMinute: 1440 }, { days: ALL_DAYS, startMinute: 0, endMinute: 300 }] },
+    ],
+  ])("reads %s", (text, expected) => {
+    expect(parseSign(text)).toMatchObject({ ok: true, rule: expected });
+  });
+
+  it.each([
+    "LOCAL MTA BUS ROUTE PANEL (TEXT TO BE MODIFIED AS REQUESTED)",
+    "PAY-BY-CELL LOCATOR NUMBER",
+    "BACK IN ANGLE PARKING ONLY <-> (SUPERSEDES SP-7D)",
+  ])("knows %s is not a rule", (text) => {
+    expect(parseSign(text)).toEqual({ ok: true, rule: null });
+  });
+
+  it.each([
+    "NO PARKING MAY 15 - SEPT 30 SATURDAY SUNDAY & HOLIDAYS <-> (SUPERSEDES PS-148G)",
+    "NO PARKING ANYTIME MAY 15 - SEPT 30 <-> (SUPERSEDES SP-272C)",
+    "NO PARKING STADIUM EVENT <->",
+    "2 HMP MONDAY-THURSDAY 8AM-7PM, 4 HMP FRIDAY 8AM-7PM <->",
+    "NO STANDING FRIDAY 10PM-6AM <->", // Does the morning mean Friday or Saturday?
+    "NO STANDING 11-1PM ALL DAYS <->", // 11AM, not overnight from 11PM
+    "STAR (SYMBOL) AVO FARMERS JUNE 1 - NOV 30 <->",
+    "Description Not Available",
+  ])("refuses %s", (text) => {
+    expect(parseSign(text).ok).toBe(false);
+  });
+});
