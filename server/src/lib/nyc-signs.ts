@@ -28,5 +28,5 @@ const FILTER = "record_type = 'Current'";
 
 // Downloads every current sign, or throws if the download is incomplete.
 export async function fetchAllSigns(): Promise<SignRow[]> {
-  return fetchAllRows(DATASET_URL, signRowSchema, FILTER);
+  return fetchAllRows(DATASET_URL, signRowSchema, { where: FILTER });
 }

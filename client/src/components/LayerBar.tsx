@@ -1,25 +1,34 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { LayerKind } from "../api";
+import { LAYER_ICONS, PARKING_ICON } from "../icons";
 import { LAYERS } from "../layers";
 import { colors } from "../theme";
+import { Icon } from "./Icon";
 
 interface LayerBarProps {
   wrap: boolean; // Several rows instead of one that scrolls sideways
-  showSigns: boolean;
+  showRules: boolean;
   visibleLayers: ReadonlySet<LayerKind>;
-  onToggleSigns: () => void;
+  onToggleRules: () => void;
   onToggleLayer: (kind: LayerKind) => void;
 }
 
 export function LayerBar(props: LayerBarProps) {
-  const { wrap, showSigns, visibleLayers, onToggleSigns, onToggleLayer } = props;
+  const { wrap, showRules, visibleLayers, onToggleRules, onToggleLayer } = props;
   const chips = (
     <>
-      <Chip label="Parking signs" color={colors.restricted} on={showSigns} onPress={onToggleSigns} />
+      <Chip
+        label="Parking rules"
+        icon={PARKING_ICON}
+        color={colors.restricted}
+        on={showRules}
+        onPress={onToggleRules}
+      />
       {LAYERS.toReversed().map(({ kind, label, color }) => (
         <Chip
           key={kind}
           label={label}
+          icon={LAYER_ICONS[kind]}
           color={color}
           on={visibleLayers.has(kind)}
           onPress={() => onToggleLayer(kind)}
@@ -42,12 +51,13 @@ export function LayerBar(props: LayerBarProps) {
 
 interface ChipProps {
   label: string;
+  icon: string;
   color: string;
   on: boolean;
   onPress: () => void;
 }
 
-function Chip({ label, color, on, onPress }: ChipProps) {
+function Chip({ label, icon, color, on, onPress }: ChipProps) {
   return (
     <Pressable
       role="switch"
@@ -56,7 +66,7 @@ function Chip({ label, color, on, onPress }: ChipProps) {
       onPress={onPress}
       style={[styles.chip, on && styles.chipOn]}
     >
-      <View style={[styles.dot, { backgroundColor: color }]} />
+      <Icon shape={icon} color={color} />
       <Text style={[styles.label, on && styles.labelOn]}>{label}</Text>
     </Pressable>
   );
@@ -71,13 +81,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 7,
     height: 38,
-    paddingHorizontal: 13,
+    paddingLeft: 7,
+    paddingRight: 13,
     borderRadius: 19,
     backgroundColor: colors.white,
     boxShadow: "0 1px 5px rgba(0, 0, 0, 0.16)",
   },
   chipOn: { backgroundColor: colors.black },
-  dot: { width: 10, height: 10, borderRadius: 5, borderWidth: 1, borderColor: colors.white },
   label: { color: colors.black, fontSize: 14, fontWeight: "600" },
   labelOn: { color: colors.white },
 });

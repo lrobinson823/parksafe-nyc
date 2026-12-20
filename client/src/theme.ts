@@ -13,6 +13,6 @@ export const colors = {
 
   restricted: "#D62828",
   paid: "#FFC800",
-  unknown: "#FFFFFF",
+  unknown: "#7A3FF2",
   inactive: "#9AA1A8",
 };

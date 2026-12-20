@@ -2,16 +2,21 @@
 // Run with: npm run import:signs
 
 import type { Prisma } from "../generated/prisma/client";
+import { fetchStreetMap } from "../lib/centerlines";
 import { statePlaneToLatLng } from "../lib/coordinates";
+import { buildCurb } from "../lib/curb-blocks";
 import { fetchAllSigns, type SignRow } from "../lib/nyc-signs";
+import { fetchCurbMap } from "../lib/surveyed-curbs";
 import { parseSign } from "../lib/parse-sign";
 import { prisma } from "../lib/prisma";
+import { getRuleKey } from "../lib/rule-info";
 
 const BATCH_SIZE = 5_000;
 // Stop if the data shrinks or the parser fails more than this: something has
 // probably changed on NYC's side, and yesterday's data is better than bad data.
 const MIN_SIZE_VS_LAST_RUN = 0.9;
 const MAX_UNPARSED_SHARE = 0.05;
+const MAX_UNPLACED_SHARE = 0.15; // Sides of blocks we can't put on the map
 const UNPARSED_TEXTS_SHOWN = 10;
 
 // null for signs that aren't parking rules, like bus route panels
@@ -44,7 +49,11 @@ function toSignRecord(row: SignRow, ruleId: number) {
 }
 
 async function importSigns(): Promise<void> {
-  const allRows = await fetchAllSigns();
+  const [allRows, streetMap, curbMap] = await Promise.all([
+    fetchAllSigns(),
+    fetchStreetMap(),
+    fetchCurbMap(),
+  ]);
 
   // Parse each distinct text once
   const rules = [...new Set(allRows.map((row) => row.sign_description))]
@@ -74,20 +83,35 @@ async function importSigns(): Promise<void> {
   // and any error puts everything back.
   await prisma.$transaction(
     async (tx) => {
+      await tx.curbStretch.deleteMany();
       await tx.sign.deleteMany();
       await tx.signRule.deleteMany();
       const savedRules = await tx.signRule.createManyAndReturn({
         data: rules,
-        select: { id: true, description: true },
       });
       const ruleIds = new Map(savedRules.map((rule) => [rule.description, rule.id]));
 
-      for (let i = 0; i < rows.length; i += BATCH_SIZE) {
-        const batch = rows.slice(i, i + BATCH_SIZE);
-        await tx.sign.createMany({
-          data: batch.map((row) => toSignRecord(row, ruleIds.get(row.sign_description)!)),
-        });
+      const signs = rows.map((row) => toSignRecord(row, ruleIds.get(row.sign_description)!));
+      for (let i = 0; i < signs.length; i += BATCH_SIZE) {
+        await tx.sign.createMany({ data: signs.slice(i, i + BATCH_SIZE) });
       }
+
+      const curb = buildCurb(
+        signs,
+        savedRules.map((rule) => ({ ...rule, sameAs: getRuleKey(rule) })),
+        streetMap,
+        curbMap,
+      );
+      if (curb.unplacedSides > curb.sideCount * MAX_UNPLACED_SHARE) {
+        throw new Error(`${curb.unplacedSides} of ${curb.sideCount} block sides can't be placed`);
+      }
+      for (let i = 0; i < curb.records.length; i += BATCH_SIZE) {
+        await tx.curbStretch.createMany({ data: curb.records.slice(i, i + BATCH_SIZE) });
+      }
+      console.log(`Built ${curb.records.length} curb stretches`);
+      console.log(`Placed ${curb.sidesOnStreetMap} block sides along the street map`);
+      console.log(`Drew ${curb.sidesOnSurveyedCurb} block sides on the surveyed curb`);
+      console.log(`${curb.unplacedSides} of ${curb.sideCount} block sides can't be placed`);
       await tx.importRun.create({ data: { signCount: rows.length, unparsedCount } });
     },
     { timeout: 5 * 60_000 },

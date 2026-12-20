@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { LatLng } from "./coordinates";
 
-const FEET_PER_DEGREE = 364_567; // Of latitude
+export const FEET_PER_DEGREE = 364_567; // Of latitude
 
 export const boxSchema = z.object({
   west: z.coerce.number(),
@@ -12,7 +12,7 @@ export const boxSchema = z.object({
 export type Box = z.infer<typeof boxSchema>;
 
 // A degree of longitude gets shorter away from the equator.
-function longitudeScale(latitude: number): number {
+export function longitudeScale(latitude: number): number {
   return Math.cos((latitude * Math.PI) / 180);
 }
 

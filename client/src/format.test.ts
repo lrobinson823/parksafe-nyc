@@ -5,6 +5,7 @@ import { formatChange, formatDays, formatPeriods, formatRuleTitle, formatStreet 
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
 const WEEKDAYS = [1, 2, 3, 4, 5];
 
+const MONDAY_8AM = { day: 1, minute: 480 };
 const cleaning: Rule = {
   text: "",
   category: "STREET_CLEANING",
@@ -13,8 +14,9 @@ const cleaning: Rule = {
   commercialOnly: false,
   limitMinutes: null,
   active: false,
+  applies: false,
+  overLimit: false,
   changesAt: { day: 4, minute: 540 },
-  distanceFeet: 10,
 };
 
 it("shortens runs of days", () => {
@@ -45,11 +47,11 @@ it("joins an overnight rule that was split at midnight", () => {
 });
 
 it("says when a rule starts or ends", () => {
-  expect(formatChange(cleaning, 1)).toBe("Starts Thu 9 AM");
-  expect(formatChange({ ...cleaning, active: true, changesAt: { day: 1, minute: 630 } }, 1)).toBe(
+  expect(formatChange(cleaning, MONDAY_8AM)).toBe("Starts Thu 9 AM");
+  expect(formatChange({ ...cleaning, active: true, changesAt: { day: 1, minute: 630 } }, MONDAY_8AM)).toBe(
     "Until 10:30 AM",
   );
-  expect(formatChange({ ...cleaning, active: null, changesAt: null }, 1)).toBeNull();
+  expect(formatChange({ ...cleaning, active: null, changesAt: null }, MONDAY_8AM)).toBeNull();
 });
 
 it("never describes an unreadable sign as a rule", () => {

@@ -2,9 +2,11 @@ import type { FeatureCollection } from "geojson";
 import { Map as MapLibreMap, Marker, setWorkerUrl, type GeoJSONSource } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { fetchLayer, fetchPoles, type Box, type LayerKind } from "../api";
-import { LAYERS, SIGNS_MIN_ZOOM } from "../layers";
+import { fetchLayer, fetchCurbs, type Box, type LayerKind } from "../api";
+import { LAYER_ICONS } from "../icons";
+import { LAYERS, RULES_MIN_ZOOM, type LayerConfig } from "../layers";
 import { colors } from "../theme";
+import { addBadge } from "./badge";
 import { nycStyle } from "./style";
 import type { NycMapProps } from "./types";
 
@@ -15,15 +17,25 @@ const NYC_BOUNDS: [number, number, number, number] = [-74.27, 40.48, -73.69, 40.
 // a phone to show the whole city: the map never zooms out past these limits.
 const PAN_LIMITS: [number, number, number, number] = [-74.75, 39.95, -73.2, 41.45];
 const MIN_ZOOM = 8.5;
-const SIGNS = "SIGNS";
+const CURBS = "CURBS";
+const SELECTED_CURB = "SELECTED_CURB";
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
-const REFRESH_MS = 60_000; // Signs turn active and inactive as time passes
-const TAP_RADIUS = 8; // Pixels. Makes small dots easier to hit
+const REFRESH_MS = 60_000; // Rules turn active and inactive as time passes
+const TAP_RADIUS = 2; // Pixels around a tap. Small, so curbs next to a badge stay easy to tap
+
+// Lines get a badge in the middle that says what they are
+const badgesOf = (kind: LayerKind) => `${kind}-badges`;
+
+// The map layers that draw each kind of data
+const getMapLayers = ({ kind, shape }: LayerConfig): string[] =>
+  ({ point: [kind], line: [kind, badgesOf(kind)], badge: [badgesOf(kind)] })[shape];
+const TAPPABLE = LAYERS.flatMap(getMapLayers);
 
 // Creates an empty source and its drawing layer for every kind of data
 function addDataLayers(map: MapLibreMap) {
   for (const { kind, color, minZoom, shape } of LAYERS) {
     map.addSource(kind, { type: "geojson", data: EMPTY });
+    addBadge(map, kind, LAYER_ICONS[kind], color);
     if (shape === "line") {
       map.addLayer({
         id: kind,
@@ -37,17 +49,17 @@ function addDataLayers(map: MapLibreMap) {
           "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1.5, 17, 5],
         },
       });
-    } else {
+    } else if (shape === "point") {
       map.addLayer({
         id: kind,
-        type: "circle",
+        type: "symbol",
         source: kind,
         minzoom: minZoom,
-        paint: {
-          "circle-color": color,
-          "circle-stroke-color": colors.white,
-          "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 11, 0.75, 16, 2],
-          "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 2.5, 16, 7],
+        layout: {
+          "icon-image": kind,
+          "icon-size": ["interpolate", ["linear"], ["zoom"], 11, 0.5, 14, 0.7, 17, 1],
+          "icon-allow-overlap": true, // Never hide a hydrant because a meter is close
+          "icon-ignore-placement": true,
         },
       });
     }
@@ -62,25 +74,41 @@ function addDataLayers(map: MapLibreMap) {
       "text-field": ["get", "name"],
       "text-font": ["Noto Sans Bold"],
       "text-size": 11,
-      "text-offset": [0, 1],
+      "text-offset": [0, 1.3],
       "text-anchor": "top",
     },
     paint: { "text-color": colors.black, "text-halo-color": colors.white, "text-halo-width": 1.5 },
   });
 
-  map.addSource(SIGNS, { type: "geojson", data: EMPTY });
+  // Curbs go below the dots. The selected one gets a black edge around it.
+  map.addSource(SELECTED_CURB, { type: "geojson", data: EMPTY });
   map.addLayer(
     {
-      id: SIGNS,
-      type: "circle",
-      source: SIGNS,
-      minzoom: SIGNS_MIN_ZOOM,
+      id: SELECTED_CURB,
+      type: "line",
+      source: SELECTED_CURB,
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": colors.black,
+        "line-width": ["interpolate", ["linear"], ["zoom"], 15, 7, 18, 16],
+      },
+    },
+    "HYDRANT",
+  );
+  map.addSource(CURBS, { type: "geojson", data: EMPTY });
+  map.addLayer(
+    {
+      id: CURBS,
+      type: "line",
+      source: CURBS,
+      minzoom: RULES_MIN_ZOOM,
       layout: {
-        // Draw the strictest on top where dots overlap
-        "circle-sort-key": ["match", ["get", "status"], "restricted", 3, "unknown", 2, "paid", 1, 0],
+        "line-join": "round",
+        // Draw the strictest on top where lines cross
+        "line-sort-key": ["match", ["get", "status"], "restricted", 3, "unknown", 2, "paid", 1, 0],
       },
       paint: {
-        "circle-color": [
+        "line-color": [
           "match",
           ["get", "status"],
           "restricted",
@@ -91,13 +119,35 @@ function addDataLayers(map: MapLibreMap) {
           colors.unknown,
           colors.inactive,
         ],
-        "circle-stroke-color": ["match", ["get", "status"], "unknown", colors.black, colors.white],
-        "circle-stroke-width": 1.5,
-        "circle-radius": ["interpolate", ["linear"], ["zoom"], 15.5, 3, 18, 7],
+        // Fainter where the signs at both ends don't agree
+        "line-opacity": ["case", ["get", "confirmed"], 1, 0.55],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 15, 2.5, 18, 8],
       },
     },
     "HYDRANT",
   );
+}
+
+// Above the curbs, so the curbs don't cover them
+function addLineBadges(map: MapLibreMap) {
+  for (const { kind, minZoom, shape } of LAYERS) {
+    if (shape === "point") continue;
+    map.addLayer(
+      {
+        id: badgesOf(kind),
+        type: "symbol",
+        source: kind,
+        minzoom: Math.max(minZoom, 14),
+        layout: {
+          "symbol-placement": "line-center",
+          "icon-image": kind,
+          "icon-size": 0.75,
+          "icon-rotation-alignment": "viewport",
+        },
+      },
+      "HYDRANT",
+    );
+  }
 }
 
 // The visible area plus a margin, so short moves don't show empty edges
@@ -114,7 +164,7 @@ function getBox(map: MapLibreMap): Box {
 }
 
 export function NycMap(props: NycMapProps) {
-  const { visibleLayers, showSigns, selectedPoint, focus } = props;
+  const { visibleLayers, showRules, hiddenStatuses, plan, selectedPoint, selectedLine, focus } = props;
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibreMap | null>(null);
 
@@ -126,13 +176,13 @@ export function NycMap(props: NycMapProps) {
         [x - TAP_RADIUS, y - TAP_RADIUS],
         [x + TAP_RADIUS, y + TAP_RADIUS],
       ],
-      { layers: LAYERS.map(({ kind }) => kind) },
+      { layers: TAPPABLE },
     );
     if (feature) {
       // MapLibre turns nested properties into JSON text
       const { name, details } = feature.properties;
       props.onSelectPlace({
-        kind: feature.layer.id as LayerKind,
+        kind: feature.source as LayerKind,
         name: String(name),
         details: typeof details === "string" ? JSON.parse(details) : (details ?? {}),
       });
@@ -158,6 +208,7 @@ export function NycMap(props: NycMapProps) {
     newMap.touchZoomRotate.disableRotation();
     newMap.on("load", () => {
       addDataLayers(newMap);
+      addLineBadges(newMap);
       // The credit starts open and covers the legend on phones. This folds it
       // into its info button.
       container.current
@@ -177,7 +228,6 @@ export function NycMap(props: NycMapProps) {
     let request = new AbortController();
 
     async function load(id: string, visible: boolean, fetchData: () => Promise<FeatureCollection>) {
-      map!.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
       if (visible) {
         const { signal } = request;
         const data = await fetchData();
@@ -192,16 +242,21 @@ export function NycMap(props: NycMapProps) {
       const zoom = map!.getZoom();
       const box = getBox(map!);
       const results = await Promise.allSettled([
-        load(SIGNS, showSigns && zoom >= SIGNS_MIN_ZOOM, () => fetchPoles(box, signal)),
+        load(CURBS, showRules && zoom >= RULES_MIN_ZOOM, () => fetchCurbs(box, plan, signal)),
         ...LAYERS.map(({ kind, minZoom }) =>
-          load(kind, visibleLayers.has(kind) && zoom >= minZoom, () => fetchLayer(kind, box, signal)),
+          load(kind, visibleLayers.has(kind) && zoom >= minZoom, () => fetchLayer(kind, box, plan, signal)),
         ),
       ]);
       if (!signal.aborted) handleLoadError(results.some(({ status }) => status === "rejected"));
     }
 
-    const showSubway = visibleLayers.has("SUBWAY_STATION");
-    map.setLayoutProperty("subway-names", "visibility", showSubway ? "visible" : "none");
+    const setVisible = (id: string, visible: boolean) =>
+      map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
+    for (const layer of LAYERS) {
+      for (const id of getMapLayers(layer)) setVisible(id, visibleLayers.has(layer.kind));
+    }
+    setVisible("subway-names", visibleLayers.has("SUBWAY_STATION"));
+    setVisible(CURBS, showRules);
     void loadAll();
     map.on("moveend", loadAll);
     const timer = setInterval(loadAll, REFRESH_MS);
@@ -210,7 +265,11 @@ export function NycMap(props: NycMapProps) {
       map.off("moveend", loadAll);
       clearInterval(timer);
     };
-  }, [map, visibleLayers, showSigns]);
+  }, [map, visibleLayers, showRules, plan]);
+
+  useEffect(() => {
+    map?.setFilter(CURBS, ["!", ["in", ["get", "status"], ["literal", [...hiddenStatuses]]]]);
+  }, [map, hiddenStatuses]);
 
   useEffect(() => {
     if (!map || !selectedPoint) return;
@@ -221,6 +280,14 @@ export function NycMap(props: NycMapProps) {
       marker.remove();
     };
   }, [map, selectedPoint]);
+
+  useEffect(() => {
+    map?.getSource<GeoJSONSource>(SELECTED_CURB)?.setData(
+      selectedLine
+        ? { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: selectedLine } }
+        : EMPTY,
+    );
+  }, [map, selectedLine]);
 
   useEffect(() => {
     if (!map || !focus) return;

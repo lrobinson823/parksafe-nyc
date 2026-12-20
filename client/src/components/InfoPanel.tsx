@@ -1,19 +1,30 @@
-import { type ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import type { Nearby, Place } from "../api";
+import type { Nearby, Place, Rule, StreetSide, WeekTime } from "../api";
 import { formatFieldName, formatFieldValue, formatStreet } from "../format";
+import { LAYER_ICONS } from "../icons";
 import { LAYERS } from "../layers";
+import { formatPlanRange, getNycNow, type Plan } from "../plan";
 import { colors } from "../theme";
+import { getVerdict } from "../verdict";
+import { Icon } from "./Icon";
 import { RuleRow } from "./RuleRow";
 
 const SIDES: Record<string, string> = { N: "North", S: "South", E: "East", W: "West" };
 const HYDRANT_WARNING_FEET = 30; // Twice the legal 15 feet, because taps aren't exact
 
+const VERDICT_COLORS = {
+  restricted: { background: colors.restricted, text: colors.white },
+  paid: { background: colors.paid, text: colors.black },
+  unknown: { background: colors.unknown, text: colors.white },
+  inactive: { background: "#E9ECEF", text: colors.black },
+};
+
 export type Selection =
   | { type: "place"; place: Place }
   | { type: "loading" }
   | { type: "error" }
-  | { type: "nearby"; nearby: Nearby };
+  | { type: "nearby"; nearby: Nearby; plan: Plan | null };
 
 export function InfoPanel({ selection, onClose }: { selection: Selection; onClose: () => void }) {
   return (
@@ -35,7 +46,7 @@ function renderSelection(selection: Selection): ReactNode {
     case "error":
       return <Text style={styles.body}>Couldn't load the parking rules. Try again in a moment.</Text>;
     case "nearby":
-      return <NearbyInfo nearby={selection.nearby} />;
+      return <NearbyInfo nearby={selection.nearby} plan={selection.plan} />;
   }
 }
 
@@ -46,7 +57,10 @@ function PlaceInfo({ place }: { place: Place }) {
     .filter(([, value]) => value !== null);
   return (
     <>
-      <Text style={styles.kicker}>{layer?.label}</Text>
+      <View style={styles.kind}>
+        {layer && <Icon shape={LAYER_ICONS[place.kind]} color={layer.color} />}
+        <Text style={styles.kicker}>{layer?.label}</Text>
+      </View>
       <Text role="heading" style={styles.heading}>
         {place.name === place.name.toUpperCase() ? formatStreet(place.name) : place.name}
       </Text>
@@ -73,7 +87,8 @@ function PlaceInfo({ place }: { place: Place }) {
   );
 }
 
-function NearbyInfo({ nearby }: { nearby: Nearby }) {
+function NearbyInfo({ nearby, plan }: { nearby: Nearby; plan: Plan | null }) {
+  const [showAll, setShowAll] = useState(false);
   if (!nearby.insideNyc) {
     return (
       <>
@@ -84,45 +99,74 @@ function NearbyInfo({ nearby }: { nearby: Nearby }) {
       </>
     );
   }
-  const weekday = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short" });
-  const today = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(weekday.format(new Date()));
+  const { start, curb, sides, hydrantFeet, updatedAt } = nearby;
+  const verdict = getVerdict(curb, start, plan);
+  const { background, text } = VERDICT_COLORS[verdict.status];
 
   return (
     <>
-      <Text role="heading" style={styles.heading}>
-        Posted rules near here
-      </Text>
-      {nearby.hydrantFeet !== null && nearby.hydrantFeet <= HYDRANT_WARNING_FEET && (
+      {curb && <SideTitle side={curb} />}
+      {plan && <Text style={styles.when}>For {formatPlanRange(plan, getNycNow())}</Text>}
+      <View style={[styles.verdict, { backgroundColor: background }, !curb && styles.verdictFirst]}>
+        <Text role="heading" style={[styles.verdictTitle, { color: text }]}>
+          {verdict.title}
+        </Text>
+        {verdict.details.map((detail) => (
+          <Text key={detail} style={[styles.verdictDetail, { color: text }]}>
+            {detail}
+          </Text>
+        ))}
+      </View>
+      {hydrantFeet !== null && hydrantFeet <= HYDRANT_WARNING_FEET && (
         <Text style={styles.warning}>
-          Hydrant about {nearby.hydrantFeet} feet away. Keep at least 15 feet clear.
+          Hydrant about {hydrantFeet} feet away. Keep at least 15 feet clear.
         </Text>
       )}
-      {nearby.sides.length === 0 && (
-        <Text style={styles.body}>
-          We have no signs within 150 feet. That doesn't mean parking is allowed.
-        </Text>
+      {curb && <RuleList rules={curb.rules} start={start} isPlanned={plan !== null} />}
+
+      {sides.length > 0 && (
+        <Pressable role="button" onPress={() => setShowAll(!showAll)} style={styles.more}>
+          <Text style={styles.moreText}>{showAll ? "Hide nearby signs" : "Show all nearby signs"}</Text>
+        </Pressable>
       )}
-      {nearby.sides.map(({ street, side, from, to, rules }) => (
-        <View key={[street, side, from, to].join()} style={styles.side}>
-          <Text style={styles.street}>
-            {formatStreet(street)}, {SIDES[side]?.toLowerCase() ?? side} side
-          </Text>
-          <Text style={styles.between}>
-            {formatStreet(from)} to {formatStreet(to)}
-          </Text>
-          {rules.map((rule) => (
-            <RuleRow key={rule.text} rule={rule} today={today} />
-          ))}
-        </View>
-      ))}
+      {showAll &&
+        sides.map((side) => (
+          <View key={[side.street, side.side, side.from, side.to].join()} style={styles.side}>
+            <SideTitle side={side} />
+            <RuleList rules={side.rules} start={start} isPlanned={plan !== null} />
+          </View>
+        ))}
       <Text style={styles.note}>
-        Some signs cover only part of a block, and temporary signs aren't included. The posted sign
-        always takes priority.
-        {nearby.updatedAt &&
-          ` Sign data from ${new Date(nearby.updatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}.`}
+        Temporary signs, driveways and curb markings aren't included. The posted sign always takes
+        priority.{plan && " Rules can be different on holidays and snow days."}
+        {updatedAt &&
+          ` Sign data from ${new Date(updatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}.`}
       </Text>
     </>
   );
+}
+
+function SideTitle({ side: { street, side, from, to } }: { side: Omit<StreetSide, "rules"> }) {
+  return (
+    <View style={styles.sideTitle}>
+      <Text style={styles.street}>
+        {formatStreet(street)}, {SIDES[side]?.toLowerCase() ?? side} side
+      </Text>
+      <Text style={styles.between}>
+        {formatStreet(from)} to {formatStreet(to)}
+      </Text>
+    </View>
+  );
+}
+
+interface RuleListProps {
+  rules: Rule[];
+  start: WeekTime;
+  isPlanned: boolean;
+}
+
+function RuleList({ rules, ...time }: RuleListProps) {
+  return rules.map((rule) => <RuleRow key={rule.text} rule={rule} {...time} />);
 }
 
 const styles = StyleSheet.create({
@@ -145,6 +189,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   closeText: { fontSize: 26, color: colors.gray, lineHeight: 28 },
+  kind: { flexDirection: "row", alignItems: "center", gap: 8 },
   kicker: { color: colors.gray, fontSize: 13, fontWeight: "600" },
   heading: { color: colors.black, fontSize: 20, fontWeight: "700", paddingRight: 36 },
   body: { color: colors.black, fontSize: 15, lineHeight: 21, paddingRight: 24 },
@@ -158,7 +203,15 @@ const styles = StyleSheet.create({
     padding: 10,
   },
   side: { marginTop: 14 },
-  street: { color: colors.black, fontSize: 16, fontWeight: "700" },
+  sideTitle: { paddingRight: 36 },
+  verdict: { borderRadius: 12, gap: 3, marginTop: 4, marginBottom: 6, padding: 14 },
+  verdictFirst: { marginTop: 34 }, // Clear of the close button
+  verdictTitle: { fontSize: 19, fontWeight: "800" },
+  verdictDetail: { fontSize: 15, fontWeight: "500" },
+  more: { borderTopWidth: 1, borderTopColor: colors.line, paddingVertical: 12 },
+  moreText: { color: colors.black, fontSize: 15, fontWeight: "600", textDecorationLine: "underline" },
+  street: { color: colors.black, fontSize: 17, fontWeight: "700" },
+  when: { color: colors.black, fontSize: 14, fontWeight: "600", paddingRight: 36 },
   between: { color: colors.gray, fontSize: 13, marginBottom: 8 },
   note: { color: colors.gray, fontSize: 12, lineHeight: 17, marginTop: 14 },
   field: { borderTopWidth: 1, borderTopColor: colors.line, paddingVertical: 8, gap: 2 },

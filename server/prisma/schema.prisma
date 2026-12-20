@@ -71,6 +71,27 @@ model Sign {
   @@map("signs")
 }
 
+// A stretch of curb between two sign poles (or a pole and a corner), and the
+// rules that cover it. Worked out from the signs: see curb.ts. Replaced with them.
+model CurbStretch {
+  id             Int     @id @default(autoincrement())
+  borough        String
+  street         String
+  fromStreet     String  @map("from_street")
+  toStreet       String  @map("to_street")
+  side           String // N, S, E or W
+  startFeet      Float   @map("start_feet") // From the from_street intersection
+  endFeet        Float   @map("end_feet")
+  ruleIds        Int[]   @map("rule_ids") // SignRule ids. Empty = no sign points here
+  confirmed      Boolean // The signs at both ends agree
+  startLatitude  Float   @map("start_latitude") // Same as the line's first point
+  startLongitude Float   @map("start_longitude")
+  line           Float[] // longitude, latitude, longitude, latitude... along the curb
+
+  @@index([startLatitude, startLongitude])
+  @@map("curb_stretches")
+}
+
 // One row per successful import: how fresh the data is, and the baseline the
 // next import compares its size against.
 model ImportRun {

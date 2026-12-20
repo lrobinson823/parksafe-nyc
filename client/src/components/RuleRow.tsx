@@ -1,20 +1,29 @@
 import { StyleSheet, Text, View } from "react-native";
-import type { Rule } from "../api";
+import type { Rule, WeekTime } from "../api";
 import { formatChange, formatPeriods, formatRuleTitle } from "../format";
 import { colors } from "../theme";
+import { isParkable } from "../verdict";
 
-function getBadge(rule: Rule) {
+function getBadge(rule: Rule, isPlanned: boolean) {
   if (rule.active === null) return { text: "Check sign", background: colors.white, color: colors.black };
-  if (!rule.active) return { text: "Not now", background: colors.surface, color: colors.gray };
-  const parkable = rule.category === "METERED" || rule.category === "TIME_LIMIT";
-  return parkable && !rule.commercialOnly
-    ? { text: "In effect", background: colors.paid, color: colors.black }
-    : { text: "In effect", background: colors.restricted, color: colors.white };
+  if (!rule.applies) return { text: isPlanned ? "Not then" : "Not now", background: colors.surface, color: colors.gray };
+  if (isParkable(rule) && rule.overLimit) {
+    return { text: "Too long", background: colors.restricted, color: colors.white };
+  }
+  return isParkable(rule)
+    ? { text: isPlanned ? "Applies" : "In effect", background: colors.paid, color: colors.black }
+    : { text: isPlanned ? "Applies" : "In effect", background: colors.restricted, color: colors.white };
 }
 
-export function RuleRow({ rule, today }: { rule: Rule; today: number }) {
-  const badge = getBadge(rule);
-  const change = formatChange(rule, today);
+interface RuleRowProps {
+  rule: Rule;
+  start: WeekTime; // Now, or when the plan starts
+  isPlanned: boolean;
+}
+
+export function RuleRow({ rule, start, isPlanned }: RuleRowProps) {
+  const badge = getBadge(rule, isPlanned);
+  const change = formatChange(rule, start);
   return (
     <View style={styles.row}>
       <View style={styles.text}>

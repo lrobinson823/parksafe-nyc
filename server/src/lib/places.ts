@@ -221,11 +221,11 @@ export const placeSources = {
       await fetchAllRows(
         `${NYS}/2ucp-7wg5.json`,
         busStopSchema,
-        "in_effect = 'true' and revenue_stop = '1'",
+        { where: "in_effect = 'true' and revenue_stop = '1'" },
       ),
     ),
   PARKING_METER: async () =>
-    (await fetchAllRows(`${NYC}/693u-uax6.json`, meterSchema, "upper(status) = 'ACTIVE'")).map(
+    (await fetchAllRows(`${NYC}/693u-uax6.json`, meterSchema, { where: "upper(status) = 'ACTIVE'" })).map(
       toMeter,
     ),
   LINKNYC_KIOSK: async () =>
@@ -233,7 +233,7 @@ export const placeSources = {
       await fetchAllRows(
         `${NYC}/s4kf-3yrf.json`,
         linkSchema,
-        "link_installation_status = 'Live' and planned_kiosk_type != 'Public Payphones'",
+        { where: "link_installation_status = 'Live' and planned_kiosk_type != 'Public Payphones'" },
       )
     ).map(toLinkKiosk),
   HYDRANT: async () =>
@@ -242,10 +242,10 @@ export const placeSources = {
     (await fetchAllRows(`${NYC}/wkij-g2bh.json`, carshareSchema)).map(toCarshare),
   SUBWAY_ENTRANCE: async () =>
     (
-      await fetchAllRows(`${NYS}/i9wp-a4ja.json`, entranceSchema, "entry_allowed = 'YES'")
+      await fetchAllRows(`${NYS}/i9wp-a4ja.json`, entranceSchema, { where: "entry_allowed = 'YES'" })
     ).map(toEntrance),
   RESTROOM: async () =>
-    (await fetchAllRows(`${NYC}/i7jb-7jku.json`, restroomSchema, "status = 'Operational'")).map(
+    (await fetchAllRows(`${NYC}/i7jb-7jku.json`, restroomSchema, { where: "status = 'Operational'" })).map(
       toRestroom,
     ),
   EV_CHARGER: fetchChargers,

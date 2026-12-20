@@ -21,9 +21,14 @@ async function query(datasetUrl: string, params: Record<string, string>): Promis
 export async function fetchAllRows<Shape extends z.ZodRawShape>(
   datasetUrl: string,
   schema: z.ZodObject<Shape>,
-  where?: string,
+  { where, simplifyDegrees }: { where?: string; simplifyDegrees?: number } = {},
 ) {
   const filter: Record<string, string> = where ? { $where: where } : {};
+  const columns = Object.keys(schema.shape).map((column) =>
+    column === "the_geom" && simplifyDegrees
+      ? `simplify_preserve_topology(the_geom, ${simplifyDegrees}) as the_geom`
+      : column,
+  );
   const [countRow] = z
     .array(z.object({ total: z.coerce.number() }))
     .parse(await query(datasetUrl, { $select: "count(*) as total", ...filter }));
@@ -32,7 +37,7 @@ export async function fetchAllRows<Shape extends z.ZodRawShape>(
   const rows: z.infer<z.ZodObject<Shape>>[] = [];
   for (let offset = 0; offset < expected; offset += PAGE_SIZE) {
     const page = await query(datasetUrl, {
-      $select: Object.keys(schema.shape).join(","),
+      $select: columns.join(","),
       ...filter,
       $order: ":id", // Without a fixed order, pages could overlap or skip rows
       $limit: String(PAGE_SIZE),

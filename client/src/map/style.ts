@@ -1,4 +1,4 @@
-import type { StyleSpecification } from "maplibre-gl";
+import type { ExpressionSpecification, StyleSpecification } from "maplibre-gl";
 import outline from "../data/nyc-outline.json";
 import { colors } from "../theme";
 
@@ -19,6 +19,24 @@ const label = {
   "text-halo-color": colors.white,
   "text-halo-width": 1.5,
 };
+
+// Draws a street as wide as it really is, so its curbs line up with its edges.
+// One pixel is about 3 feet at zoom 16 in NYC, and half that at each next zoom.
+// Far out, where that's thinner than a hair, streets stay just visible.
+function trueWidth(feet: number | ExpressionSpecification): ExpressionSpecification {
+  const pixels = (zoom: number): ExpressionSpecification => ["*", feet, 2 ** (zoom - 16) / 2.97];
+  return [
+    "interpolate",
+    ["exponential", 2],
+    ["zoom"],
+    10.5,
+    0.4,
+    13,
+    ["max", 1, pixels(13)],
+    20,
+    pixels(20),
+  ];
+}
 
 // A deliberately quiet map: land, water, streets and names. No shops or
 // other clutter, and a mask that hides everything outside the city.
@@ -91,7 +109,7 @@ export const nycStyle: StyleSpecification = {
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
         "line-color": colors.road,
-        "line-width": ["interpolate", ["exponential", 1.6], ["zoom"], 12.5, 0.5, 16, 6, 19, 28],
+        "line-width": trueWidth(["match", ["get", "class"], "service", 14, 32]),
       },
     },
     {
@@ -110,7 +128,7 @@ export const nycStyle: StyleSpecification = {
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
         "line-color": "#DFE2E5",
-        "line-width": ["interpolate", ["exponential", 1.6], ["zoom"], 10.5, 0.4, 13, 2, 16, 10, 19, 40],
+        "line-width": trueWidth(44),
       },
     },
     {

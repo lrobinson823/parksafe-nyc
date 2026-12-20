@@ -1,18 +1,5 @@
 import { expect, it } from "vitest";
 import { boxAround, distanceFeet } from "./geo";
-import { combineStatuses } from "./signs-near";
-
-const meter = { active: true, parkable: true };
-const noStanding = { active: true, parkable: false };
-const unreadable = { active: null, parkable: false };
-const cleaningLater = { active: false, parkable: false };
-
-it("lets the strictest sign on a pole win", () => {
-  expect(combineStatuses([meter, unreadable, noStanding])).toBe("restricted");
-  expect(combineStatuses([meter, unreadable])).toBe("unknown");
-  expect(combineStatuses([meter, cleaningLater])).toBe("paid");
-  expect(combineStatuses([cleaningLater])).toBe("inactive");
-});
 
 it("measures a Manhattan block", () => {
   // Broadway and 7th Avenue to 8th Avenue along 42nd Street, about 800 feet

@@ -29,7 +29,8 @@ Look: street-sign yellow, black and white, clean type, map first, simple filters
 - [x] All parking signs: No Parking, No Standing, meters, loading and reserved spaces
 - [x] Express API: "rules near this location"
 - [x] Map screen on the web (Expo)
-- [ ] Work out which stretch of curb each sign covers (arrows)
+- [x] Work out which stretch of curb each sign covers (arrows)
+- [x] First "Can I park here?": tap a curb for its rules right now
 - [ ] Map screen on iPhone
 - [ ] "I parked here" plus local reminders
 - [ ] Accounts, push alerts, paid tier, suspension calendar
@@ -113,7 +114,7 @@ How to get that look:
 
 OpenFreeMap is a free public service with no uptime guarantee. Before launch, choose a paid tile host or host the tiles ourselves.
 
-On the map, "Not in effect now" never means "you can park here".
+On the map, "No posted restriction now" never means "you can park here".
 
 ## Data sources (NYC Open Data, Socrata API)
 
@@ -130,7 +131,24 @@ Every current parking sign, updated daily. Replaced the street-cleaning-only dat
 - One side of a block can have different rules at different points, and several signs can apply to the same spot. Don't assume one rule per side.
 - "School days" rules need the school calendar. Until we have it, treat every weekday as a school day.
 
-**Arrows aren't applied yet.** We know where each sign stands, but not which stretch of curb it covers. Until that's worked out, the app can show nearby signs but must never say "you can park here".
+### From signs to curb
+
+The import also fills `curb_stretches`: the curb between neighboring sign poles, with the rules that cover it. See `server/src/lib/curb.ts`.
+
+- **Arrows can be trusted.** A one-way arrow's listed direction is where the rule extends. Each stretch is described by the poles at both ends. They agree on 87% of the curb between poles; with every arrow reversed on purpose, agreement drops sharply.
+- Where the ends disagree, the stretch gets the rules of both, is drawn fainter, and the app says to double-check.
+- The curb between a corner and the first pole has only one pole, so it always counts as unconfirmed.
+- **Positions come from the street map** (Centerline, inkn-q76z) plus each sign's distance along the block. Compared with 263,744 signs whose own positions are good, that is within 18 ft for half and 35 ft for 90%. About 7,000 block sides have every sign at one identical point, and 5,800 have no positions, so NYC's own coordinates aren't enough.
+- **Lines follow the surveyed curb** (Planimetric Curbs, 5xvt-8cbk). From the middle of the street we look sideways every 8 feet for the curb, never past another road. The line follows bends and stops at corners and side streets. See `server/src/lib/curb-line.ts`. The survey was last updated in April 2024, so newer curb changes are missing. About 1% of the curb has no survey and is estimated from the street's width, so it's drawn faint.
+- **Divided streets:** `on_street_suffix` names the roadway ("W S/R" = west service road). Without one, "east side" means the far east curb. Signs on a center mall or in a parking area are left out.
+- **One curb, one line.** Where blocks overlap, the misplaced one is dropped, or they're merged into one line with the rules of both. See `server/src/lib/curb-overlaps.ts`.
+- No line is better than a wrong one. About 9% of block sides aren't drawn, mostly because street names don't match or there's no curb where the signs should be.
+
+### Planning ahead
+
+"When" in the app picks a day, an arrival time and a length of stay. The API takes them as `day` (0 = Sunday), `minute` (after midnight) and `durationMinutes`; without them it answers for right now. A curb is restricted if a restriction applies at any moment of the stay, or if the stay is longer than a meter or time limit allows. Rules repeat weekly, so holidays and snow days are missing until we have the suspension calendar.
+
+**The app still must never say "you can park here".** The best answer is "No posted restriction right now": temporary signs, driveways, curb markings and crosswalks aren't in the data.
 
 ### c23c-uwsm: SweepNYC (optional)
 

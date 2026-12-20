@@ -1,4 +1,4 @@
-import type { Period, Rule } from "./api";
+import type { Period, Rule, WeekTime } from "./api";
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const END_OF_DAY = 24 * 60;
@@ -68,12 +68,18 @@ export function formatRuleTitle(rule: Rule): string {
   return [label, ...extras].join(", ");
 }
 
+// "Thu 9 AM", or just "9 AM" when that's still to come today. "next Mon 9 AM" if
+// it's Monday and already later. Without `now`, only the time.
+export function formatWeekTime({ day, minute }: WeekTime, now?: WeekTime): string {
+  if (!now) return formatMinute(minute);
+  if (day !== now.day) return `${DAY_NAMES[day]} ${formatMinute(minute)}`;
+  return `${minute > now.minute ? "" : `next ${DAY_NAMES[day]} `}${formatMinute(minute)}`;
+}
+
 // "Until 10:30 AM", "Starts Thu 9 AM"
-export function formatChange(rule: Rule, today: number): string | null {
+export function formatChange(rule: Rule, now: WeekTime): string | null {
   if (!rule.changesAt || rule.active === null) return null;
-  const { day, minute } = rule.changesAt;
-  const dayName = day === today ? "" : `${DAY_NAMES[day]} `;
-  return `${rule.active ? "Until" : "Starts"} ${dayName}${formatMinute(minute)}`;
+  return `${rule.active ? "Until" : "Starts"} ${formatWeekTime(rule.changesAt, now)}`;
 }
 
 // "WEST   74 STREET" -> "West 74 Street"

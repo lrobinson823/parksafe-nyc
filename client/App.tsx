@@ -1,23 +1,25 @@
 import { StatusBar } from "expo-status-bar";
 import { useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { fetchNearby, type LayerKind, type Point } from "./src/api";
+import { fetchNearby, type CurbStatus, type LayerKind, type Point } from "./src/api";
 import { InfoPanel, type Selection } from "./src/components/InfoPanel";
 import { LayerBar } from "./src/components/LayerBar";
-import { SIGNS_MIN_ZOOM } from "./src/layers";
+import { Legend } from "./src/components/Legend";
+import { Planner } from "./src/components/Planner";
+import { RULES_MIN_ZOOM } from "./src/layers";
 import { NycMap } from "./src/map/NycMap";
 import type { Focus } from "./src/map/types";
+import { formatPlan, formatPlanRange, getDefaultPlan, getNycNow, type Plan } from "./src/plan";
 import { colors } from "./src/theme";
 
 const WIDE_SCREEN = 760; // The panel moves from the bottom to the side
 const STREET_ZOOM = 17;
 
-const LEGEND = [
-  { label: "Restricted now", color: colors.restricted, border: colors.restricted },
-  { label: "Meter or time limit", color: colors.paid, border: colors.paid },
-  { label: "Not in effect now", color: colors.inactive, border: colors.inactive },
-  { label: "Check the sign", color: colors.unknown, border: colors.black },
-];
+function toggle<Item>(items: ReadonlySet<Item>, item: Item): ReadonlySet<Item> {
+  const next = new Set(items);
+  if (!next.delete(item)) next.add(item);
+  return next;
+}
 
 export default function App() {
   const { width } = useWindowDimensions();
@@ -25,7 +27,10 @@ export default function App() {
   const [visibleLayers, setVisibleLayers] = useState<ReadonlySet<LayerKind>>(
     new Set<LayerKind>(["SUBWAY_STATION", "HYDRANT"]),
   );
-  const [showSigns, setShowSigns] = useState(true);
+  const [showRules, setShowRules] = useState(true);
+  const [hiddenStatuses, setHiddenStatuses] = useState<ReadonlySet<CurbStatus>>(new Set());
+  const [plan, setPlan] = useState<Plan | null>(null); // null = right now
+  const [isPlanning, setIsPlanning] = useState(false);
   const [zoom, setZoom] = useState(0);
   const [loadFailed, setLoadFailed] = useState(false);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -34,10 +39,15 @@ export default function App() {
   const [message, setMessage] = useState<string | null>(null);
   const nearbyRequest = useRef<AbortController | null>(null);
 
-  function toggleLayer(kind: LayerKind) {
-    const next = new Set(visibleLayers);
-    if (!next.delete(kind)) next.add(kind);
-    setVisibleLayers(next);
+  function changePlan(next: Plan | null) {
+    setPlan(next);
+    // The tapped curb stays selected, so its answer has to change too
+    if (selectedPoint) void selectPoint(selectedPoint, next);
+  }
+
+  function openPlanner() {
+    if (!plan) changePlan(getDefaultPlan(getNycNow()));
+    setIsPlanning(true);
   }
 
   function clearSelection() {
@@ -46,7 +56,7 @@ export default function App() {
     setSelectedPoint(null);
   }
 
-  async function selectPoint(point: Point) {
+  async function selectPoint(point: Point, forPlan = plan) {
     nearbyRequest.current?.abort(); // Only the latest tap counts
     const request = new AbortController();
     nearbyRequest.current = request;
@@ -54,8 +64,8 @@ export default function App() {
     setSelectedPoint(point);
     setSelection({ type: "loading" });
     try {
-      const nearby = await fetchNearby(point, request.signal);
-      setSelection({ type: "nearby", nearby });
+      const nearby = await fetchNearby(point, forPlan, request.signal);
+      setSelection({ type: "nearby", nearby, plan: forPlan });
       return nearby.insideNyc;
     } catch {
       if (!request.signal.aborted) setSelection({ type: "error" });
@@ -64,9 +74,10 @@ export default function App() {
   }
 
   function handleTap(point: Point) {
+    setIsPlanning(false);
     // Too far out to tell which street was tapped, so move closer. On phones,
     // also move the tapped spot out from under the panel.
-    const isFar = zoom < SIGNS_MIN_ZOOM - 1;
+    const isFar = zoom < RULES_MIN_ZOOM;
     if (isFar || !isWide) {
       setFocus({ ...point, zoom: isFar ? STREET_ZOOM : zoom, raised: !isWide });
     }
@@ -75,6 +86,7 @@ export default function App() {
 
   function locate() {
     if (Platform.OS !== "web") return;
+    setIsPlanning(false);
     setMessage("Finding you…");
     navigator.geolocation.getCurrentPosition(
       async ({ coords }) => {
@@ -88,21 +100,29 @@ export default function App() {
     );
   }
 
-  const signsHidden = showSigns && zoom < SIGNS_MIN_ZOOM;
+  const selectedLine =
+    selection?.type === "nearby" && selection.nearby.insideNyc
+      ? (selection.nearby.curb?.line ?? null)
+      : null;
+  const rulesHidden = showRules && zoom < RULES_MIN_ZOOM;
   const notice =
     message ??
     (loadFailed ? "Some map data didn't load. Is the server running?" : null) ??
-    (signsHidden ? "Zoom in to see parking signs" : null);
+    (rulesHidden ? "Zoom in to see parking rules" : null);
 
   return (
     <View style={styles.screen}>
       <NycMap
         visibleLayers={visibleLayers}
-        showSigns={showSigns}
+        showRules={showRules}
+        hiddenStatuses={hiddenStatuses}
+        plan={plan}
         selectedPoint={selectedPoint}
+        selectedLine={selectedLine}
         focus={focus}
         onSelectPoint={handleTap}
         onSelectPlace={(place) => {
+          setIsPlanning(false);
           clearSelection();
           setSelection({ type: "place", place });
         }}
@@ -111,23 +131,35 @@ export default function App() {
       />
 
       <View style={styles.top}>
-        <View style={styles.brand}>
-          <View style={styles.logo}>
-            <Text style={styles.logoText}>P</Text>
+        <View style={styles.header}>
+          <View style={styles.brand}>
+            <View style={styles.logo}>
+              <Text style={styles.logoText}>P</Text>
+            </View>
+            <View>
+              <Text role="heading" style={styles.name}>
+                ParkSafe NYC
+              </Text>
+              <Text style={styles.tagline}>Find a spot. Not a ticket.</Text>
+            </View>
           </View>
-          <View>
-            <Text role="heading" style={styles.name}>
-              ParkSafe NYC
-            </Text>
-            <Text style={styles.tagline}>Find a spot. Not a ticket.</Text>
-          </View>
+          <Pressable
+            role="button"
+            aria-label={`When: ${plan ? formatPlan(plan) : "now"}`}
+            aria-expanded={isPlanning}
+            onPress={() => (isPlanning ? setIsPlanning(false) : openPlanner())}
+            style={[styles.when, plan && styles.whenPlanned]}
+          >
+            <Text style={styles.whenLabel}>When</Text>
+            <Text style={styles.whenText}>{plan ? formatPlan(plan) : "Now"}</Text>
+          </Pressable>
         </View>
         <LayerBar
           wrap={isWide}
-          showSigns={showSigns}
+          showRules={showRules}
           visibleLayers={visibleLayers}
-          onToggleSigns={() => setShowSigns(!showSigns)}
-          onToggleLayer={toggleLayer}
+          onToggleRules={() => setShowRules(!showRules)}
+          onToggleLayer={(kind) => setVisibleLayers(toggle(visibleLayers, kind))}
         />
         {notice && (
           <View style={styles.notice}>
@@ -139,20 +171,31 @@ export default function App() {
       </View>
 
       <View style={[styles.bottom, isWide && styles.bottomWide]}>
-        {showSigns && !signsHidden && !selection && (
-          <View style={styles.legend}>
-            {LEGEND.map(({ label, color, border }) => (
-              <View key={label} style={styles.legendItem}>
-                <View style={[styles.legendDot, { backgroundColor: color, borderColor: border }]} />
-                <Text style={styles.legendText}>{label}</Text>
-              </View>
-            ))}
-          </View>
+        {isPlanning && plan ? (
+          <Planner
+            plan={plan}
+            onChange={changePlan}
+            onReset={() => {
+              changePlan(null);
+              setIsPlanning(false);
+            }}
+            onDone={() => setIsPlanning(false)}
+          />
+        ) : selection ? (
+          <InfoPanel selection={selection} onClose={clearSelection} />
+        ) : (
+          showRules &&
+          !rulesHidden && (
+            <Legend
+              when={plan && formatPlanRange(plan, getNycNow())}
+              hiddenStatuses={hiddenStatuses}
+              onToggle={(status) => setHiddenStatuses(toggle(hiddenStatuses, status))}
+            />
+          )
         )}
-        {selection && <InfoPanel selection={selection} onClose={clearSelection} />}
       </View>
 
-      {(isWide || !selection) && (
+      {(isWide || (!selection && !isPlanning)) && (
         <Pressable role="button" aria-label="Show my location" onPress={locate} style={styles.locate}>
           <View style={styles.locateRing}>
             <View style={styles.locateDot} />
@@ -167,12 +210,22 @@ export default function App() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.outside, overflow: "hidden" },
   top: { position: "absolute", top: 12, left: 0, right: 0, pointerEvents: "box-none" },
+  header: { flexDirection: "row", gap: 8, marginHorizontal: 12, pointerEvents: "box-none" },
+  when: {
+    flexShrink: 1,
+    justifyContent: "center",
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    backgroundColor: colors.white,
+    boxShadow: "0 1px 6px rgba(0, 0, 0, 0.16)",
+  },
+  whenPlanned: { backgroundColor: colors.yellow },
+  whenLabel: { color: colors.black, fontSize: 12, fontWeight: "500" },
+  whenText: { color: colors.black, fontSize: 15, fontWeight: "800" },
   brand: {
-    alignSelf: "flex-start",
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    marginLeft: 12,
     paddingVertical: 8,
     paddingLeft: 8,
     paddingRight: 16,
@@ -205,21 +258,10 @@ const styles = StyleSheet.create({
     left: 12,
     right: 12,
     bottom: 12,
-    maxHeight: "55%",
+    maxHeight: "62%",
     pointerEvents: "box-none",
   },
   bottomWide: { right: undefined, width: 380, maxHeight: "75%" },
-  legend: {
-    alignSelf: "flex-start",
-    gap: 6,
-    padding: 12,
-    borderRadius: 14,
-    backgroundColor: colors.white,
-    boxShadow: "0 1px 6px rgba(0, 0, 0, 0.16)",
-  },
-  legendItem: { flexDirection: "row", alignItems: "center", gap: 8 },
-  legendDot: { width: 11, height: 11, borderRadius: 6, borderWidth: 1.5 },
-  legendText: { color: colors.black, fontSize: 13 },
   locate: {
     position: "absolute",
     right: 14,
