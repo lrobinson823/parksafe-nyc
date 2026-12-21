@@ -2,8 +2,8 @@ import type { FeatureCollection } from "geojson";
 import { Map as MapLibreMap, Marker, setWorkerUrl, type GeoJSONSource } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { fetchLayer, fetchCurbs, type Box, type LayerKind } from "../api";
-import { LAYER_ICONS } from "../icons";
+import { fetchLayer, fetchCurbs, type Box, type FindInfo, type LayerKind, type Point } from "../api";
+import { LAYER_ICONS, PARKING_ICON } from "../icons";
 import { LAYERS, RULES_MIN_ZOOM, type LayerConfig } from "../layers";
 import { colors } from "../theme";
 import { addBadge } from "./badge";
@@ -19,8 +19,12 @@ const PAN_LIMITS: [number, number, number, number] = [-74.75, 39.95, -73.2, 41.4
 const MIN_ZOOM = 8.5;
 const CURBS = "CURBS";
 const SELECTED_CURB = "SELECTED_CURB";
+const RADIUS = "RADIUS";
+const SPOTS = "SPOTS";
+const FINDS = "FINDS";
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 const REFRESH_MS = 60_000; // Rules turn active and inactive as time passes
+const FIND_TAP_RADIUS = 8; // Thin lines in the city view are hard to hit
 const TAP_RADIUS = 2; // Pixels around a tap. Small, so curbs next to a badge stay easy to tap
 
 // Lines get a badge in the middle that says what they are
@@ -150,6 +154,59 @@ function addLineBadges(map: MapLibreMap) {
   }
 }
 
+// The walking distance goes below the curbs, and the suggestions above them
+function addSearchLayers(map: MapLibreMap) {
+  map.addSource(RADIUS, { type: "geojson", data: EMPTY });
+  map.addLayer(
+    {
+      id: RADIUS,
+      type: "line",
+      source: RADIUS,
+      paint: { "line-color": colors.black, "line-width": 2, "line-dasharray": [2, 2] },
+    },
+    SELECTED_CURB,
+  );
+  map.addSource(FINDS, { type: "geojson", data: EMPTY });
+  map.addLayer(
+    {
+      id: FINDS,
+      type: "line",
+      source: FINDS,
+      layout: { "line-join": "round" },
+      paint: {
+        "line-color": colors.found,
+        "line-width": ["interpolate", ["linear"], ["zoom"], 9, 0.6, 12, 1.5, 15, 4, 18, 9],
+      },
+    },
+    "HYDRANT",
+  );
+  addBadge(map, SPOTS, PARKING_ICON, colors.yellow, colors.black);
+  map.addSource(SPOTS, { type: "geojson", data: EMPTY });
+  map.addLayer({
+    id: SPOTS,
+    type: "symbol",
+    source: SPOTS,
+    layout: {
+      "icon-image": SPOTS,
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 13, 0.6, 16, 0.9],
+      "icon-allow-overlap": true,
+      "icon-ignore-placement": true,
+    },
+  });
+}
+
+const CIRCLE_CORNERS = 72;
+const FEET_PER_DEGREE = 364_567; // Of latitude
+
+function getCircle({ latitude, longitude }: Point, feet: number): [number, number][] {
+  const height = feet / FEET_PER_DEGREE;
+  const width = height / Math.cos((latitude * Math.PI) / 180);
+  return Array.from({ length: CIRCLE_CORNERS + 1 }, (_, i) => {
+    const angle = (2 * Math.PI * i) / CIRCLE_CORNERS;
+    return [longitude + width * Math.cos(angle), latitude + height * Math.sin(angle)];
+  });
+}
+
 // The visible area plus a margin, so short moves don't show empty edges
 function getBox(map: MapLibreMap): Box {
   const bounds = map.getBounds();
@@ -163,12 +220,21 @@ function getBox(map: MapLibreMap): Box {
   };
 }
 
+// MapLibre can turn nested properties into JSON text
+function parseProperty(value: unknown) {
+  return typeof value === "string" ? JSON.parse(value) : value;
+}
+
 export function NycMap(props: NycMapProps) {
   const { visibleLayers, showRules, hiddenStatuses, plan, selectedPoint, selectedLine, focus } = props;
+  const { destination, radiusFeet, spots, finds, findDay } = props;
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibreMap | null>(null);
 
-  const handleZoom = useEffectEvent((zoom: number) => props.onZoomChange(zoom));
+  const handleMove = useEffectEvent((target: MapLibreMap) => {
+    const { lat, lng } = target.getCenter();
+    props.onMove(target.getZoom(), { latitude: lat, longitude: lng });
+  });
   const handleLoadError = useEffectEvent((failed: boolean) => props.onLoadError(failed));
   const handleClick = useEffectEvent((target: MapLibreMap, x: number, y: number) => {
     const [feature] = target.queryRenderedFeatures(
@@ -176,19 +242,38 @@ export function NycMap(props: NycMapProps) {
         [x - TAP_RADIUS, y - TAP_RADIUS],
         [x + TAP_RADIUS, y + TAP_RADIUS],
       ],
-      { layers: TAPPABLE },
+      { layers: [SPOTS, ...TAPPABLE] },
     );
+    if (feature?.source === SPOTS) {
+      const { latitude, longitude } = feature.properties;
+      props.onSelectPoint({ latitude, longitude });
+      return;
+    }
     if (feature) {
-      // MapLibre turns nested properties into JSON text
       const { name, details } = feature.properties;
       props.onSelectPlace({
         kind: feature.source as LayerKind,
         name: String(name),
-        details: typeof details === "string" ? JSON.parse(details) : (details ?? {}),
+        details: parseProperty(details) ?? {},
       });
       return;
     }
     const { lat, lng } = target.unproject([x, y]);
+    const [find] = target.queryRenderedFeatures(
+      [
+        [x - FIND_TAP_RADIUS, y - FIND_TAP_RADIUS],
+        [x + FIND_TAP_RADIUS, y + FIND_TAP_RADIUS],
+      ],
+      { layers: [FINDS] },
+    );
+    if (find) {
+      const { latitude, longitude, sides, swaps } = find.properties;
+      const info: FindInfo = { sides: parseProperty(sides), swaps: parseProperty(swaps) };
+      // From far away a tap is too inexact, so go to the middle of that curb
+      const isFar = target.getZoom() < RULES_MIN_ZOOM;
+      props.onSelectPoint(isFar ? { latitude, longitude } : { latitude: lat, longitude: lng }, info);
+      return;
+    }
     props.onSelectPoint({ latitude: lat, longitude: lng });
   });
 
@@ -203,21 +288,25 @@ export function NycMap(props: NycMapProps) {
       maxZoom: 19,
       dragRotate: false,
       pitchWithRotate: false,
-      attributionControl: { compact: true },
+      attributionControl: {
+        compact: true,
+        customAttribution: "NYC Open Data | Places: Overture Maps Foundation, Foursquare",
+      },
     });
     newMap.touchZoomRotate.disableRotation();
     newMap.on("load", () => {
       addDataLayers(newMap);
       addLineBadges(newMap);
+      addSearchLayers(newMap);
       // The credit starts open and covers the legend on phones. This folds it
       // into its info button.
       container.current
         ?.querySelector(".maplibregl-ctrl-attrib")
         ?.classList.remove("maplibregl-compact-show");
       setMap(newMap);
-      handleZoom(newMap.getZoom());
+      handleMove(newMap);
     });
-    newMap.on("zoomend", () => handleZoom(newMap.getZoom()));
+    newMap.on("moveend", () => handleMove(newMap));
     newMap.on("click", ({ point }) => handleClick(newMap, point.x, point.y));
     return () => newMap.remove();
   }, []);
@@ -288,6 +377,47 @@ export function NycMap(props: NycMapProps) {
         : EMPTY,
     );
   }, [map, selectedLine]);
+
+  useEffect(() => {
+    if (!map || !destination) return;
+    const marker = new Marker({ color: colors.restricted })
+      .setLngLat([destination.longitude, destination.latitude])
+      .addTo(map);
+    return () => {
+      marker.remove();
+    };
+  }, [map, destination]);
+
+  useEffect(() => {
+    map?.getSource<GeoJSONSource>(RADIUS)?.setData(
+      destination
+        ? {
+            type: "Feature",
+            properties: {},
+            geometry: { type: "LineString", coordinates: getCircle(destination, radiusFeet) },
+          }
+        : EMPTY,
+    );
+  }, [map, destination, radiusFeet]);
+
+  useEffect(() => {
+    map?.getSource<GeoJSONSource>(SPOTS)?.setData({
+      type: "FeatureCollection",
+      features: spots.map(({ point }) => ({
+        type: "Feature",
+        properties: point,
+        geometry: { type: "Point", coordinates: [point.longitude, point.latitude] },
+      })),
+    });
+  }, [map, spots]);
+
+  useEffect(() => {
+    map?.getSource<GeoJSONSource>(FINDS)?.setData(finds ?? EMPTY);
+  }, [map, finds]);
+
+  useEffect(() => {
+    map?.setFilter(FINDS, findDay === null ? null : ["in", String(findDay), ["get", "days"]]);
+  }, [map, findDay]);
 
   useEffect(() => {
     if (!map || !focus) return;

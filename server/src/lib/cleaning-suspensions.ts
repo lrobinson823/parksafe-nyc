@@ -1,0 +1,61 @@
+// The days NYC cancels street cleaning, from the city's yearly calendar:
+// https://portal.311.nyc.gov/article/?kanumber=KA-01011
+// Add each new year when it comes out, usually in fall. Snow days aren't planned, so
+// they're missing.
+const SUSPENSIONS: Record<string, string> = {
+  "2026-12-25": "Christmas Day",
+  "2027-01-01": "New Year's Day",
+  "2027-01-06": "Three Kings' Day",
+  "2027-01-18": "Martin Luther King Jr. Day",
+  "2027-02-05": "Lunar New Year's Eve",
+  "2027-02-06": "Lunar New Year",
+  "2027-02-07": "Losar",
+  "2027-02-10": "Ash Wednesday",
+  "2027-02-12": "Lincoln's Birthday",
+  "2027-02-15": "Presidents' Day",
+  "2027-03-09": "Eid al-Fitr",
+  "2027-03-10": "Eid al-Fitr",
+  "2027-03-23": "Purim",
+  "2027-03-25": "Holy Thursday",
+  "2027-03-26": "Good Friday",
+  "2027-03-28": "Easter",
+  "2027-04-22": "Passover",
+  "2027-04-23": "Passover",
+  "2027-04-28": "Passover",
+  "2027-04-29": "Passover and Orthodox Holy Thursday",
+  "2027-04-30": "Orthodox Good Friday",
+  "2027-05-06": "Solemnity of the Ascension",
+  "2027-05-16": "Eid al-Adha",
+  "2027-05-17": "Eid al-Adha",
+  "2027-05-31": "Memorial Day",
+  "2027-06-11": "Shavuot",
+  "2027-06-12": "Shavuot",
+  "2027-06-18": "Juneteenth (observed)",
+  "2027-06-19": "Juneteenth",
+  "2027-07-04": "Independence Day",
+  "2027-07-05": "Independence Day (observed)",
+  "2027-08-12": "Tisha B'Av",
+  "2027-08-15": "Feast of the Assumption",
+  "2027-09-06": "Labor Day",
+  "2027-10-02": "Rosh Hashanah",
+  "2027-10-03": "Rosh Hashanah",
+  "2027-10-11": "Yom Kippur and Indigenous Peoples' Day",
+  "2027-10-16": "Sukkot",
+  "2027-10-17": "Sukkot",
+  "2027-10-23": "Shemini Atzeret",
+  "2027-10-24": "Simchat Torah",
+  "2027-10-28": "Diwali",
+  "2027-11-01": "All Saints' Day",
+  "2027-11-02": "Election Day",
+  "2027-11-11": "Veterans Day",
+  "2027-11-25": "Thanksgiving Day",
+  "2027-12-08": "Immaculate Conception",
+  "2027-12-24": "Christmas Day (observed)",
+  "2027-12-25": "Christmas Day",
+  "2027-12-31": "New Year's Day (observed)",
+};
+
+// The holiday that cancels street cleaning on a date like "2026-12-25"
+export function getSuspension(date: string): string | null {
+  return SUSPENSIONS[date] ?? null;
+}

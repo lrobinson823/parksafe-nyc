@@ -1,4 +1,4 @@
-import type { FeatureCollection } from "geojson";
+import type { FeatureCollection, MultiLineString } from "geojson";
 import type { Plan } from "./plan";
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL || "http://localhost:4000";
@@ -14,6 +14,7 @@ export type LayerKind =
   | "CARSHARE_SPACE"
   | "RESTROOM"
   | "EV_CHARGER"
+  | "GAS_STATION"
   | "BUS_LANE"
   | "STREET_CLOSURE";
 
@@ -103,6 +104,67 @@ export interface Place {
   details: Record<string, unknown>;
 }
 
+// Somewhere to go
+export interface Destination extends Point {
+  name: string;
+  area: string; // "Pizza restaurant, 7 Carmine St"
+}
+
+// One side of a block where a stay fits the rules
+export interface Spot {
+  street: string;
+  side: string;
+  from: string;
+  to: string;
+  status: "inactive" | "paid";
+  walkFeet: number;
+  limitMinutes: number | null;
+  moveBy: WeekTime | null; // When the next restriction starts
+  point: Point;
+}
+
+// How much of the nearby curb the rules leave open, arriving at this time. From 0 to 1
+export interface Arrival {
+  start: WeekTime;
+  free: number; // No posted restriction
+  paid: number; // Meter or time limit
+}
+
+// Street cleaning ends, so whole blocks open up at once
+export interface Sweep {
+  ends: WeekTime;
+  blockSides: number; // Where the stay fits after it
+  suspendedFor: string | null; // The holiday that cancels it
+}
+
+export interface Spots {
+  spots: Spot[]; // Nearest first
+  arrivals: Arrival[];
+}
+
+// Curbs to park at for a week, or blocks to switch sides on
+export type FindKind = "WEEK" | "SWAP";
+
+export interface FindSweep {
+  day: number; // 0 = Sunday ... 6 = Saturday
+  startMinute: number;
+  endMinute: number;
+}
+
+export interface FindInfo {
+  sides: { side: string; sweeps: FindSweep[] }[];
+  // While `side` is swept, park on the other side. Empty for a week-long spot
+  swaps: {
+    side: string;
+    other: string;
+    sweep: FindSweep;
+    otherUntil: WeekTime; // When the other side is swept
+    until: WeekTime; // When `side` is swept again
+  }[];
+}
+
+export type Finds = FeatureCollection<MultiLineString, FindInfo & Point & { days: string }>;
+
 async function get<T>(path: string, params: object, signal?: AbortSignal): Promise<T> {
   const query = new URLSearchParams(
     Object.entries(params).map(([key, value]): [string, string] => [key, String(value)]),
@@ -135,4 +197,38 @@ export function fetchLayer(
   signal?: AbortSignal,
 ): Promise<FeatureCollection> {
   return get(`/api/layers/${kind}`, { ...box, ...plan }, signal);
+}
+
+// `near`: closer places come first
+export function searchPlaces(
+  text: string,
+  near?: Point,
+  signal?: AbortSignal,
+): Promise<Destination[]> {
+  return get("/api/search", { ...near, text }, signal);
+}
+
+export function fetchSpots(
+  { latitude, longitude }: Point,
+  radiusFeet: number,
+  plan: Plan,
+  afterCleaning: boolean, // Only curbs where street cleaning ends as the plan starts
+  signal?: AbortSignal,
+): Promise<Spots> {
+  return get("/api/spots", { latitude, longitude, radiusFeet, afterCleaning, ...plan }, signal);
+}
+
+// When street cleaning ends nearby in the next 7 days
+export function fetchSweeps(
+  { latitude, longitude }: Point,
+  radiusFeet: number,
+  durationMinutes: number,
+  signal?: AbortSignal,
+): Promise<Sweep[]> {
+  return get("/api/sweeps", { latitude, longitude, radiusFeet, durationMinutes }, signal);
+}
+
+// In the whole city
+export function fetchFinds(kind: FindKind, signal?: AbortSignal): Promise<Finds> {
+  return get(`/api/finds/${kind}`, {}, signal);
 }

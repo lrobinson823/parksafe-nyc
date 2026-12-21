@@ -25,11 +25,12 @@ Look: street-sign yellow, black and white, clean type, map first, simple filters
 
 - [x] Project folder, local Postgres, Prisma
 - [x] Sign importer: fetch, parse, convert coordinates, store
-- [x] Map layer importer: 12 layers (transit, meters and rates, hydrants, EV chargers, bus lanes, closures...)
+- [x] Map layer importer: 13 layers (transit, meters and rates, hydrants, EV chargers, bus lanes, closures...)
 - [x] All parking signs: No Parking, No Standing, meters, loading and reserved spaces
 - [x] Express API: "rules near this location"
 - [x] Map screen on the web (Expo)
 - [x] Work out which stretch of curb each sign covers (arrows)
+- [x] Search for a place or address, and find parking within a walk of it
 - [x] First "Can I park here?": tap a curb for its rules right now
 - [ ] Map screen on iPhone
 - [ ] "I parked here" plus local reminders
@@ -64,6 +65,7 @@ npm run db:up
 (cd server && npx prisma migrate dev)
 npm run import:signs
 npm run import:layers
+npm run import:places
 npm test
 ```
 
@@ -122,10 +124,10 @@ Pattern: `https://data.cityofnewyork.us/resource/<id>.json` with `$where`, `$sel
 
 ### nfid-uabd: all parking signs
 
-Every current parking sign, updated daily. Replaced the street-cleaning-only dataset (2x64-6f34) on 2026-12-19; it contains all of those signs. Checked against the full dataset that day:
+Every current parking sign, updated daily. Replaced the street-cleaning-only dataset (2x64-6f34) on 2026-12-19; it contains all of those signs. Checked against the full dataset on 2026-12-20:
 
-- 441,674 signs. 81,887 aren't parking rules (bus route panels, pay-by-cell numbers) and are skipped. The other 359,787 are stored.
-- 9,585 stored signs (2.7%) can't be parsed. They keep their text and the reason, and the app should say "check the sign". Mostly seasonal or holiday rules, stadium events, temporary construction, and "Description Not Available".
+- 441,803 signs. 81,942 aren't parking rules (bus route panels, pay-by-cell numbers) and are skipped. The other 359,861 are stored.
+- 9,588 stored signs (2.7%) can't be parsed. They keep their text and the reason, and the app should say "check the sign". Mostly seasonal or holiday rules, stadium events, temporary construction, and "Description Not Available".
 - Each distinct text is parsed once. The parser never guesses: any word it doesn't know makes the sign unparsed.
 - Coordinates are NY State Plane feet (EPSG:2263), not lat/lng, and are per sign, not per block. About 8% of all signs have none: findable by street name, but not on the map.
 - One side of a block can have different rules at different points, and several signs can apply to the same spot. Don't assume one rule per side.
@@ -142,13 +144,42 @@ The import also fills `curb_stretches`: the curb between neighboring sign poles,
 - **Lines follow the surveyed curb** (Planimetric Curbs, 5xvt-8cbk). From the middle of the street we look sideways every 8 feet for the curb, never past another road. The line follows bends and stops at corners and side streets. See `server/src/lib/curb-line.ts`. The survey was last updated in April 2024, so newer curb changes are missing. About 1% of the curb has no survey and is estimated from the street's width, so it's drawn faint.
 - **Divided streets:** `on_street_suffix` names the roadway ("W S/R" = west service road). Without one, "east side" means the far east curb. Signs on a center mall or in a parking area are left out.
 - **One curb, one line.** Where blocks overlap, the misplaced one is dropped, or they're merged into one line with the rules of both. See `server/src/lib/curb-overlaps.ts`.
-- No line is better than a wrong one. About 9% of block sides aren't drawn, mostly because street names don't match or there's no curb where the signs should be.
+- **When the corners can't be found:** misspelled names match a street spelled almost the same (never another number), and a cross street has to really meet the block's street. With one known corner we measure from there, if a sign's own position agrees. Otherwise we take the signs' own positions, and look for the curb from the middle of the street they name. Tested on 6,516 blocks whose place we know: measuring from one corner gave the same place for 99% of the blocks it could place; looking beside the signs was within 33 feet for 95%.
+- No line is better than a wrong one. About 6% of block sides have signs but no line of their own. Some of those curbs are drawn under another block's name; about 2,400 sides are really blank, and 2,200 have no usable position to check. Mostly the corners and the signs' positions contradict each other, or there's no surveyed curb.
+- **Most blank streets have no parking signs in NYC's data**, mainly in Queens and Staten Island. That doesn't mean parking is allowed there.
 
 ### Planning ahead
 
 "When" in the app picks a day, an arrival time and a length of stay. The API takes them as `day` (0 = Sunday), `minute` (after midnight) and `durationMinutes`; without them it answers for right now. A curb is restricted if a restriction applies at any moment of the stay, or if the stay is longer than a meter or time limit allows. Rules repeat weekly, so holidays and snow days are missing until we have the suspension calendar.
 
 **The app still must never say "you can park here".** The best answer is "No posted restriction right now": temporary signs, driveways, curb markings and crosswalks aren't in the data.
+
+### Parking near a destination
+
+Search for a place, pick how far to walk (3 to 15 minutes), and the app lists the closest curbs where the whole stay fits the rules, with the walk and when the next restriction starts. `/api/spots` does the work: see `server/src/lib/spots.ts`.
+
+- **It counts space the signs allow, not empty spaces.** No city data shows parked cars. Times are compared by the share of nearby curb where the signs allow the stay, without 30 feet around each hydrant. Driveways aren't known.
+- **Set time:** the chart compares arrival times from 2 hours earlier to 4 hours later.
+- **Set day** or **All week** look for street sweeping, which empties whole blocks. `/api/sweeps` finds every time it ends nearby where the stay fits afterwards, and the app says when to arrive (15 to 60 minutes earlier). `/api/spots?afterCleaning=true` lists those curbs. Nothing that day: the app says so and offers the whole week.
+- Holidays that cancel sweeping are in `server/src/lib/cleaning-suspensions.ts`, through 2027. **Add 2028 in fall 2027.** Only this feature uses them so far. Snow days are missing.
+- Parking before sweeping ends can get a ticket, also for someone waiting in the car, so the app says not to.
+- Only curbs where the signs at both ends agree are suggested.
+- Walking time is 200 feet a minute in a straight line, which allows for detours around blocks.
+
+### Week-long spots and easy swaps
+
+Two buttons highlight curbs in the whole city. Both only use curbs where street cleaning is the only posted rule and the signs at both ends agree. `/api/finds/WEEK` and `/api/finds/SWAP` send the whole city at once, kept for an hour: after an import, restart the server to see changes sooner. See `server/src/lib/finds.ts`.
+
+- **Park for a week:** cleaned once a week, so a car can stay from the end of one cleaning to the start of the next. No curb in our data is provably free of rules all week: without signs, we don't know. NYC's limit is 7 days in a row in one spot.
+- **Easy swaps:** both sides are cleaned at most twice a week, and one right before the other: later the same day or the next day. Sides are matched by place, because NYC often lists the cross streets in another order on the other side.
+
+### Searching by name
+
+`npm run import:places` fills `search_places` with about 286,000 places: restaurants, shops, museums, offices. `/api/search` looks there, in our subway stations and in NYC Planning's address search (GeoSearch, no key). Better matches and closer places come first, and misspelled words are corrected.
+
+- **Overture Maps** (monthly, free, permissive licenses; needs credit, which is in the map's info button). Left out: closed places, anything under 60% confidence (many are made-up names), and entries known only from a register of companies.
+- **Restaurant inspections** (43nn-pn8j) add about 8,300 restaurants that Overture misses.
+- Some entries are still wrong or out of date, like a place that moved. Intersections ("Flatbush & Atlantic") aren't found yet.
 
 ### c23c-uwsm: SweepNYC (optional)
 
@@ -169,6 +200,7 @@ Sweeper GPS visits by street segment, about 10M rows. Possible feature: "The swe
 | HYDRANT | 5bgh-vtsn | 109,706 | No parking within 15 ft |
 | CARSHARE_SPACE | wkij-g2bh | 257 | Curb spaces other cars can't use |
 | EV_CHARGER | US Dept. of Energy | 855 | Public stations: plugs, price, hours. No live status |
+| GAS_STATION | Overture Maps | 700 | No prices or hours. 542 of OpenStreetMap's 595 stations are in it |
 | RESTROOM | i7jb-7jku | 998 | Operational public restrooms |
 | BUS_LANE | ycrg-ses3 | 4,068 | Hours are NYC's text, not parsed. Some contain mistakes |
 | STREET_CLOSURE | i6b5-j7bu | 1,662 | Construction permits with dates. A permit doesn't mean the street is closed the whole time |
@@ -195,7 +227,7 @@ Found in the NYC Open Data catalog on 2026-12-19. Only the column names were che
 | Dataset | ID | Use | Data updated |
 |---|---|---|---|
 | Permitted events | tvpp-9vvx | Temporary restrictions | 2026-12-19 |
-| Film permits | tg4x-b46p | Temporary restrictions (has a "parking held" column) | 2026-12-19 |
+| Film permits | tg4x-b46p | Not usable now: no upcoming permits, the latest ends 2026-10-04 | 2026-12-19 |
 
 **Kiosks:** LinkNYC kiosks (s4kf-3yrf) offer Wi-Fi and calls, not parking payment. For "where do I pay?", show parking meters and ParkNYC zones instead.
 

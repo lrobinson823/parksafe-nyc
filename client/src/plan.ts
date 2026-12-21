@@ -6,8 +6,12 @@ export interface Plan extends WeekTime {
   durationMinutes: number;
 }
 
+// Where to look for street sweeping: one day (0 = Sunday), or the whole week
+export type SweepDay = number | "week";
+
 const DAY = 24 * 60;
-const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const WEEK = 7 * DAY;
+export const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export const STAY_OPTIONS = [60, 120, 180, 240, 480, 720, 1440, 2880];
 
 const nycClock = new Intl.DateTimeFormat("en-US", {
@@ -30,8 +34,8 @@ export function getNycNow(date = new Date()): WeekTime {
 }
 
 export function addMinutes({ day, minute }: WeekTime, minutes: number): WeekTime {
-  const total = day * DAY + minute + minutes;
-  return { day: Math.floor(total / DAY) % 7, minute: total % DAY };
+  const total = (day * DAY + minute + minutes + WEEK) % WEEK;
+  return { day: Math.floor(total / DAY), minute: total % DAY };
 }
 
 // Something to start from: the next full hour, for two hours
@@ -56,6 +60,10 @@ export function formatDuration(minutes: number): string {
 // "Mon 9 AM, 2h"
 export function formatPlan(plan: Plan): string {
   return `${DAY_NAMES[plan.day]} ${formatWeekTime(plan)}, ${formatDuration(plan.durationMinutes)}`;
+}
+
+export function formatSweepDay(day: SweepDay): string {
+  return day === "week" ? "This week" : DAY_NAMES[day]!;
 }
 
 // "Mon 9 AM to 11 AM", "next Sat 8 PM to Sun 8 AM"

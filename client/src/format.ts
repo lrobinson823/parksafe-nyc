@@ -72,6 +72,8 @@ export function formatRuleTitle(rule: Rule): string {
 // it's Monday and already later. Without `now`, only the time.
 export function formatWeekTime({ day, minute }: WeekTime, now?: WeekTime): string {
   if (!now) return formatMinute(minute);
+  // "Tue midnight" could be read as the end of Tuesday
+  if (minute === 0 && day === (now.day + 1) % 7) return "midnight";
   if (day !== now.day) return `${DAY_NAMES[day]} ${formatMinute(minute)}`;
   return `${minute > now.minute ? "" : `next ${DAY_NAMES[day]} `}${formatMinute(minute)}`;
 }

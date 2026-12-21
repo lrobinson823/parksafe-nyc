@@ -14,7 +14,8 @@
     "db:migrate": "npm run db:migrate --workspace=server",
     "db:studio": "npm run db:studio --workspace=server",
     "import:signs": "npm run import:signs --workspace=server",
-    "import:layers": "npm run import:layers --workspace=server"
+    "import:layers": "npm run import:layers --workspace=server",
+    "import:places": "npm run import:places --workspace=server"
   },
   "devDependencies": {
     "concurrently": "^10.1.0"

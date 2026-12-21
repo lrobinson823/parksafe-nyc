@@ -3,7 +3,7 @@
 
 import type { LatLng } from "./coordinates";
 import { distanceFeet } from "./geo";
-import { LineMap } from "./line-map";
+import { LineMap, offsetFeet } from "./line-map";
 
 export interface Centerline {
   borough: string;
@@ -38,6 +38,11 @@ const MAX_BLOCK_FEET = 6_000;
 const MAX_FEET_FROM_SIGNS = 400;
 // Listed distances and the map never agree exactly
 const LENGTH_TOLERANCE = 0.9;
+// A misspelled name can be mistaken for another one if it's short
+const SHORTEST_NAME = 7;
+const LONG_NAME = 12;
+const MAX_FEET_FROM_STREET = 60; // Signs further from their own street are misplaced
+const MAX_SIGN_ERROR_FEET = 25; // Along the street, between a sign's position and its distance
 
 const SHORT_FORMS: Record<string, string> = {
   STREET: "ST", AVENUE: "AVE", AV: "AVE", BOULEVARD: "BLVD", ROAD: "RD", PLACE: "PL",
@@ -47,6 +52,9 @@ const SHORT_FORMS: Record<string, string> = {
   MOUNT: "MT", EAST: "E", WEST: "W", NORTH: "N", SOUTH: "S", SOUTHWEST: "SW", BEACH: "BCH",
   FREEWAY: "FWY", CONCOURSE: "CONC", VILLAGE: "VLG", FIRST: "1", SECOND: "2", THIRD: "3",
   FOURTH: "4", FIFTH: "5", SIXTH: "6", SEVENTH: "7", EIGHTH: "8", NINTH: "9", TENTH: "10",
+  ELEVENTH: "11", TWELFTH: "12", EXPWY: "EXPY", EXPRESS: "EXPY", EXPRESSW: "EXPY", PKW: "PKWY",
+  PWAY: "PKWY", BL: "BLVD", THRWY: "TRWY", THRUWAY: "TRWY", BX: "BRONX", QNS: "QUEENS",
+  BKLYN: "BROOKLYN", RIV: "RIVER",
 };
 
 // Streets whose sign name and map name are really different
@@ -59,8 +67,23 @@ const OTHER_NAMES: Record<string, string> = {
   "Brooklyn|KOSCIUSKOST": "KOSCIUSZKOST",
   "Brooklyn|ALBERMARLERD": "ALBEMARLERD",
   "Staten Island|FRCAPODANNOBLVD": "FATHERCAPODANNOBLVD",
+  "Manhattan|AVEOFAMERICAS": "AVEOFTHEAMERICAS",
+  "Manhattan|ACPOWELLBLVD": "ADAMCLAYTONPOWELLJRBLVD",
+  "Manhattan|FREDDOUGLASBLVD": "FREDERICKDOUGLASSBLVD",
+  "Manhattan|FREDDOUGLASSCIR": "FREDERICKDOUGLASSCIR",
+  "Manhattan|NDPERLMANPL": "NATHANDPERLMANPL",
+  "Bronx|ELGRANTHWY": "EDWARDLGRANTHWY",
+  "Bronx|MANHCOLLEGEPKWY": "MANHATTANCOLLEGEPKWY",
+  "Brooklyn|HOPKINSONAVE": "THOMASSBOYLANDST",
+  "Brooklyn|ATLANTICCOMMONS": "ATLANTICCMNS",
+  "Brooklyn|BQE": "BROOKLYNQUEENSEXPY",
+  "Queens|BQE": "BROOKLYNQUEENSEXPY",
+  "Queens|CORPKENNEDYST": "CORPORALKENNEDYST",
 };
-const DEAD_END = /^(?:DEAD END|CUL DE SAC)$/;
+// Where the map's line simply stops
+const DEAD_END = /^(?:DEAD ?END(?: STREET)?|(?:IN )?CUL DE SAC|CITY LINE)$/;
+// "B   72 STREET" is Beach 72nd Street
+const BEACH_STREET = /^B(?= *\d+ ST)/;
 
 export function normalizeStreet(name: string): string {
   return name
@@ -73,8 +96,44 @@ export function normalizeStreet(name: string): string {
 }
 
 function streetKey(borough: string, name: string): string {
-  const normalized = normalizeStreet(name);
+  const normalized = normalizeStreet(
+    borough === "Queens" ? name.toUpperCase().replace(BEACH_STREET, "BEACH") : name,
+  );
   return `${borough}|${OTHER_NAMES[`${borough}|${normalized}`] ?? normalized}`;
+}
+
+// How many letters to change, add or drop to turn one name into the other
+function countTypos(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const swap = row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1);
+      next.push(Math.min(row[j]! + 1, next[j - 1]! + 1, swap));
+    }
+    row = next;
+  }
+  return row[b.length]!;
+}
+
+// "MC DONOUGH" and "MACDONOUGH", but never two different numbers. Of several
+// streets, returns those that look most like it.
+function findSimilar(key: string, others: Iterable<string>): string[] {
+  const maxTypos = key.split("|")[1]!.length >= LONG_NAME ? 2 : 1;
+  if (key.split("|")[1]!.length < SHORTEST_NAME) return [];
+  const getNumber = (name: string) => name.replace(/\D/g, "");
+  let best: string[] = [];
+  let fewest = maxTypos;
+  for (const other of others) {
+    if (Math.abs(other.length - key.length) > fewest || getNumber(other) !== getNumber(key)) continue;
+    if (other.split("|")[0] !== key.split("|")[0]) continue;
+    const typos = countTypos(key, other);
+    if (typos > fewest) continue;
+    if (typos < fewest) best = [];
+    fewest = typos;
+    best.push(other);
+  }
+  return best;
 }
 
 interface Edge {
@@ -97,6 +156,8 @@ function pathLength(points: LatLng[]): number {
 
 export class StreetMap {
   private streets = new Map<string, Street>();
+  private similarKeys = new Map<string, string[]>(); // For names that aren't on the map
+  private streetsAt = new Map<string, Set<string>>(); // By intersection
 
   readonly roads: LineMap; // Every road at street level
 
@@ -113,14 +174,45 @@ export class StreetMap {
       const lengthFeet = pathLength(points);
       const add = (from: string, to: string, path: LatLng[]) =>
         street.set(from, [...(street.get(from) ?? []), { to, lengthFeet, widthFeet, points: path }]);
+      for (const node of [start, end]) {
+        this.streetsAt.set(node, (this.streetsAt.get(node) ?? new Set()).add(key));
+      }
       add(start, end, points);
       add(end, start, [...points].reverse());
     }
   }
 
   findBlock(query: BlockQuery): BlockPath | null {
-    const on = this.streets.get(streetKey(query.borough, query.onStreet));
-    if (!on) return null;
+    const found = this.findStreets(query.borough, query.onStreet)
+      .map((on) => this.findBlockOn(on, query))
+      .filter((path) => path !== null);
+    return found.length === 1 ? found[0]! : null;
+  }
+
+  // The street with this name, or else the ones spelled almost like it
+  private findStreets(borough: string, name: string): Street[] {
+    const key = streetKey(borough, name);
+    return this.findKeys(key).map((found) => this.streets.get(found)!);
+  }
+
+  // The same for every way NYC spells this street
+  getKey(borough: string, name: string): string {
+    const key = streetKey(borough, name);
+    const found = this.findKeys(key);
+    return found.length === 1 ? found[0]! : key;
+  }
+
+  private findKeys(key: string): string[] {
+    if (this.streets.has(key)) return [key];
+    let similar = this.similarKeys.get(key);
+    if (!similar) {
+      similar = findSimilar(key, this.streets.keys());
+      this.similarKeys.set(key, similar);
+    }
+    return similar;
+  }
+
+  private findBlockOn(on: Street, query: BlockQuery): BlockPath | null {
     const starts = this.findCorners(on, query.borough, query.fromStreet);
     const ends = new Set(this.findCorners(on, query.borough, query.toStreet));
     const paths = starts
@@ -151,9 +243,156 @@ export class StreetMap {
     if (DEAD_END.test(crossStreet)) {
       return [...on].filter(([, edges]) => edges.length === 1).map(([node]) => node);
     }
-    const cross = this.streets.get(streetKey(borough, crossStreet));
-    return cross ? [...on.keys()].filter((node) => cross.has(node)) : [];
+    const key = streetKey(borough, crossStreet);
+    const cross = this.streets.get(key);
+    if (cross) return [...on.keys()].filter((node) => cross.has(node));
+    // Misspelled: only look at streets that really meet this one
+    const meeting = new Set([...on.keys()].flatMap((node) => [...this.streetsAt.get(node)!]));
+    const similar = findSimilar(key, meeting);
+    return [...on.keys()].filter((node) => similar.some((name) => this.streets.get(name)!.has(node)));
   }
+
+  // For a block with only one corner we know: goes along the street from there,
+  // up to the first intersection after the last sign. Only if the signs that
+  // have a position stand where their distances say.
+  findBlockFromCorner(
+    { borough, onStreet, fromStreet, minLengthFeet }: BlockQuery,
+    signs: PlacedFeet[],
+  ): BlockPath | null {
+    const found = this.findStreets(borough, onStreet).flatMap((on) =>
+      this.findCorners(on, borough, fromStreet).flatMap((corner) =>
+        (on.get(corner) ?? [])
+          .map((edge) => goStraight(on, corner, edge, minLengthFeet))
+          .filter((path) => path.lengthFeet >= minLengthFeet && fitsSigns(path, signs)),
+      ),
+    );
+    return found.length === 1 ? found[0]! : null;
+  }
+
+  // For a block whose corners we don't know: the part of its street beside the
+  // signs, between two distances from the first corner.
+  findStreetBeside(
+    { borough, onStreet }: Pick<BlockQuery, "borough" | "onStreet">,
+    signs: PlacedFeet[], // Nearest to the first corner first
+    startFeet: number,
+    endFeet: number,
+  ): (BlockPath & { startFeet: number }) | null {
+    const first = signs[0]!;
+    const last = signs.at(-1)!;
+    const neededFeet = endFeet - startFeet;
+    const middle = signs[Math.floor(signs.length / 2)]!.point;
+    const candidates = this.findStreets(borough, onStreet)
+      .flatMap((on) =>
+        [...on].flatMap(([node, edges]) =>
+          distanceFeet(middle, toPoint(node)) > MAX_BLOCK_FEET
+            ? []
+            : edges.map((edge) => ({ on, node, edge, feet: feetFromPath(middle, edge.points) })),
+        ),
+      )
+      .filter(({ feet }) => feet <= MAX_FEET_FROM_STREET)
+      .sort((a, b) => a.feet - b.feet);
+    const nearest = candidates[0];
+    if (!nearest) return null;
+
+    // Both ways from the piece of street nearest to the middle of the block
+    const { on, node, edge } = nearest;
+    const ahead = goStraight(on, node, edge, neededFeet + edge.lengthFeet);
+    const reversed = { ...edge, to: node, points: [...edge.points].reverse() };
+    const back = goStraight(on, edge.to, reversed, neededFeet + edge.lengthFeet);
+    const whole = [...back.points.reverse(), ...ahead.points.slice(edge.points.length)];
+
+    const isForward = project(whole, first.point).along < project(whole, last.point).along;
+    const points = isForward ? whole : whole.reverse();
+    const shifts = signs.map(({ feet, point }) => project(points, point).along - feet);
+    const shift = median(shifts);
+    if (median(shifts.map((other) => Math.abs(other - shift))) > MAX_SIGN_ERROR_FEET) return null;
+    const part = cutPath(points, startFeet + shift, endFeet + shift);
+    if (part.lengthFeet < last.feet - first.feet) return null; // The street is too short
+    return { ...part, startFeet: part.startFeet - shift, widthFeet: edge.widthFeet };
+  }
+}
+
+// A place whose distance from the first cross street is known
+export interface PlacedFeet {
+  feet: number;
+  point: LatLng;
+}
+
+function toPoint(node: string): LatLng {
+  const [latitude, longitude] = node.split(",").map(Number) as [number, number];
+  return { latitude, longitude };
+}
+
+function median(values: number[]): number {
+  return [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
+}
+
+// Follows a street without turning, until it's long enough
+function goStraight(street: Street, start: string, first: Edge, minFeet: number): BlockPath {
+  let points = first.points;
+  let { lengthFeet, widthFeet, to } = first;
+  const seen = new Set([start, to]);
+  while (lengthFeet < minFeet) {
+    const [next] = (street.get(to) ?? [])
+      .filter((edge) => !seen.has(edge.to))
+      .map((edge) => ({ edge, degrees: getTurnDegrees(points, edge.points) }))
+      .filter(({ degrees }) => degrees <= SHARP_TURN_DEGREES)
+      .sort((a, b) => a.degrees - b.degrees);
+    if (!next) break;
+    points = [...points, ...next.edge.points.slice(1)];
+    lengthFeet += next.edge.lengthFeet;
+    widthFeet = Math.max(widthFeet, next.edge.widthFeet);
+    to = next.edge.to;
+    seen.add(to);
+  }
+  return { points: [...points], lengthFeet, widthFeet };
+}
+
+function fitsSigns(path: BlockPath, signs: PlacedFeet[]): boolean {
+  if (signs.length === 0) return false;
+  const places = signs.map(({ feet, point }) => ({ feet, ...project(path.points, point) }));
+  return (
+    median(places.map(({ feet, along }) => Math.abs(along - feet))) <= MAX_SIGN_ERROR_FEET &&
+    median(places.map(({ aside }) => aside)) <= MAX_FEET_FROM_STREET
+  );
+}
+
+// The spot on a path nearest to a point: how far along it is, and how far away
+function project(path: LatLng[], point: LatLng): { along: number; aside: number } {
+  let best = { along: 0, aside: Infinity };
+  let passed = 0;
+  for (let i = 1; i < path.length; i++) {
+    const line = offsetFeet(path[i - 1]!, path[i]!);
+    const offset = offsetFeet(path[i - 1]!, point);
+    const length = Math.hypot(line.north, line.east);
+    const reach = (offset.north * line.north + offset.east * line.east) / (length || 1);
+    const along = Math.max(0, Math.min(length, reach));
+    const share = along / (length || 1);
+    const aside = Math.hypot(offset.north - share * line.north, offset.east - share * line.east);
+    if (aside < best.aside) best = { along: passed + along, aside };
+    passed += length;
+  }
+  return best;
+}
+
+function cutPath(path: LatLng[], startFeet: number, endFeet: number) {
+  const starts = [0];
+  for (let i = 1; i < path.length; i++) {
+    starts.push(starts[i - 1]! + distanceFeet(path[i - 1]!, path[i]!));
+  }
+  const start = Math.max(0, startFeet);
+  const end = Math.min(starts.at(-1)!, endFeet);
+  const pointAt = (feet: number): LatLng => {
+    const next = Math.max(1, starts.findIndex((at) => at >= feet));
+    const share = (feet - starts[next - 1]!) / (starts[next]! - starts[next - 1]! || 1);
+    const [from, to] = [path[next - 1]!, path[next]!];
+    return {
+      latitude: from.latitude + share * (to.latitude - from.latitude),
+      longitude: from.longitude + share * (to.longitude - from.longitude),
+    };
+  };
+  const inside = path.filter((_, i) => starts[i]! > start && starts[i]! < end);
+  return { points: [pointAt(start), ...inside, pointAt(end)], startFeet: start, lengthFeet: end - start };
 }
 
 // Of parallel roadways, the one furthest to the north, south, east or west

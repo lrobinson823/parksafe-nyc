@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { LayerKind } from "../generated/prisma/enums";
 import { compact } from "./compact";
 import { fetchChargers } from "./ev-chargers";
+import { fetchGasStations } from "./gas-stations";
 import { fetchAllRows } from "./socrata";
 
 export interface PlaceRecord {
@@ -249,4 +250,5 @@ export const placeSources = {
       toRestroom,
     ),
   EV_CHARGER: fetchChargers,
+  GAS_STATION: fetchGasStations,
 } satisfies Partial<Record<LayerKind, () => Promise<PlaceRecord[]>>>;

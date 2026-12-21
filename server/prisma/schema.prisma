@@ -115,6 +115,7 @@ enum LayerKind {
   SUBWAY_ENTRANCE
   RESTROOM
   EV_CHARGER
+  GAS_STATION
   BUS_LANE
   METER_RATE
   STREET_CLOSURE
@@ -133,6 +134,33 @@ model Place {
 
   @@index([kind, latitude, longitude])
   @@map("places")
+}
+
+// Restaurants, shops, museums... everything with a name that people search for.
+// Not drawn on the map. Replaced as a whole by `npm run import:places`.
+model SearchPlace {
+  id         Int     @id @default(autoincrement())
+  name       String
+  category   String // "pizza_restaurant"
+  address    String?
+  isService  Boolean @map("is_service") // Offices, doctors... listed after other places
+  latitude   Float
+  longitude  Float
+  searchName String  @map("search_name") // The name as toSearchText() writes it
+  // Name, category and address together, starting with a space: every word has
+  // a space before it, so "% word%" finds the start of words
+  searchText String  @map("search_text")
+
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
+  @@map("search_places")
+}
+
+// The words used in search_places, to correct misspelled searches
+model SearchWord {
+  word  String @id
+  count Int // How many places use it
+
+  @@map("search_words")
 }
 
 // Stretches of street. Ids are not stable, same as places.

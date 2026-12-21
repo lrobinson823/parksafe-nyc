@@ -15,4 +15,5 @@ export const colors = {
   paid: "#FFC800",
   unknown: "#7A3FF2",
   inactive: "#9AA1A8",
+  found: "#0A4DFF", // Curbs from "Park for a week" and "Easy swaps"
 };

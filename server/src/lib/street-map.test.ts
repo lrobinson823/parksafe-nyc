@@ -92,3 +92,40 @@ it("puts each side of a divided street on its own roadway", () => {
   expect(divided.findBlock({ ...block, outerSide: "N" })?.points).toEqual([corner(1), corner(2)]);
   expect(divided.findBlock({ ...block, outerSide: "S" })?.points).toEqual([south(1), south(2)]);
 });
+
+const longAvenue = (name: string, at: number) =>
+  line(name, [corner(at), { ...corner(at), latitude: LATITUDE + 0.001 }]);
+
+it("understands misspelled streets, but never another number", () => {
+  const spelled = new StreetMap([
+    line("MAIN ST", [corner(1), corner(2)]),
+    longAvenue("MACDONOUGH ST", 1),
+    longAvenue("BCH 72 ST", 2),
+  ]);
+  const block = { ...query, fromStreet: "MC DONOUGH STREET", toStreet: "B   72 STREET" };
+  expect(spelled.findBlock(block)?.points).toEqual([corner(1), corner(2)]);
+  expect(spelled.findBlock({ ...block, toStreet: "B   73 STREET" })).toBeNull();
+  expect(spelled.getKey("Queens", "MC DONOUGH STREET")).toBe(spelled.getKey("Queens", "MACDONOUGH ST"));
+});
+
+it("goes on from one known corner if a sign's position agrees", () => {
+  const block = { ...query, fromStreet: "1 AVENUE", toStreet: "NOWHERE ROAD", minLengthFeet: 200 };
+  const at = (feet: number) => ({ latitude: LATITUDE + 0.00004, longitude: -73.989 + feet * 0.00000361 });
+  expect(map.findBlockFromCorner(block, [{ feet: 200, point: at(200) }])?.points).toEqual([corner(1), corner(2)]);
+  expect(map.findBlockFromCorner(block, [{ feet: 200, point: at(90) }])).toBeNull();
+  expect(map.findBlockFromCorner(block, [])).toBeNull();
+});
+
+it("finds the part of a street beside signs, in their direction", () => {
+  const at = (feet: number) => ({ latitude: LATITUDE + 0.00008, longitude: corner(3).longitude - feet * 0.00000361 });
+  const signs = [50, 350].map((feet) => ({ feet, point: at(feet) }));
+  const beside = map.findStreetBeside(query, signs, 20, 400)!;
+  expect(beside.startFeet).toBeCloseTo(20, -1);
+  expect(beside.lengthFeet).toBeCloseTo(380, -1);
+  expect(beside.points[0]!.longitude).toBeGreaterThan(beside.points.at(-1)!.longitude);
+
+  // Listed distances that don't match, and signs on another street
+  expect(map.findStreetBeside(query, [signs[0]!, { feet: 900, point: at(350) }], 20, 900)).toBeNull();
+  const away = signs.map(({ feet, point }) => ({ feet, point: { ...point, latitude: LATITUDE + 0.0004 } }));
+  expect(map.findStreetBeside(query, away, 20, 400)).toBeNull();
+});

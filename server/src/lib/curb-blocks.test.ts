@@ -85,3 +85,28 @@ it("drops a side that lands on the opposite curb", () => {
   expect(new Set(records.map(({ side }) => side))).toEqual(new Set(["N"]));
   expect(unplacedSides).toBe(1);
 });
+
+it("finds the curb of the street that misplaced signs name", () => {
+  // Positions in the middle of the road, and a cross street that isn't on the map
+  const at = (feet: number) => ({ latitude: LATITUDE, longitude: -73.99 + feet * 0.00000362 });
+  const signs = [100, 300].map((feet) => sign(feet, { ...at(feet), fromStreet: "NOWHERE ROAD" }));
+  const curb = (offset: number) => [at(0), at(554)].map((point) => ({ ...point, latitude: LATITUDE + offset }));
+  const { records, unplacedSides } = buildCurb(signs, rules, streetMap, new LineMap([curb(0.00005), curb(-0.00005)]));
+  expect(unplacedSides).toBe(0);
+  expect(records[1]).toMatchObject({ startFeet: 100, ruleIds: [1] });
+  expect(records[1]!.startLatitude).toBeCloseTo(LATITUDE + 0.00005, 6);
+});
+
+it("draws a block once if NYC lists it under two spellings", () => {
+  const signs = [100, 300].flatMap((feet) =>
+    ["MAINE STREET", "MAINNE STREET"].map((onStreet) => sign(feet, { onStreet })),
+  );
+  const named = new StreetMap([
+    { ...street, name: "MAINE STREET", points: [WEST_END, EAST_END] },
+    { ...street, name: "1 AVE", points: [WEST_END, up(WEST_END)] },
+    { ...street, name: "2 AVE", points: [EAST_END, up(EAST_END)] },
+  ]);
+  const { records, unplacedSides } = buildCurb(signs, rules, named, noCurbs);
+  expect(unplacedSides).toBe(0);
+  expect(records).toHaveLength(3);
+});

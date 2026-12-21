@@ -3,7 +3,9 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { z } from "zod";
 import { LayerKind } from "./generated/prisma/enums";
 import { isInsideNyc } from "./lib/boundary";
-import { getCurbAt, getCurbs } from "./lib/curbs-near";
+import { getCurbAt, getCurbs, getSpots, getSweeps } from "./lib/curbs-near";
+import { findDestinations } from "./lib/destinations";
+import { getFinds } from "./lib/finds-citywide";
 import { boxSchema } from "./lib/geo";
 import { getLayer } from "./lib/layers";
 import { prisma } from "./lib/prisma";
@@ -21,6 +23,20 @@ const nearbySchema = z.object({
   longitude: z.coerce.number(),
   radiusFeet: z.coerce.number().min(10).max(1_000).default(150),
 });
+
+const searchSchema = z.object({
+  text: z.string().trim().min(2).max(100),
+  latitude: z.coerce.number().default(40.7549), // Midtown
+  longitude: z.coerce.number().default(-73.984),
+});
+
+const spotsSchema = z.object({
+  latitude: z.coerce.number(),
+  longitude: z.coerce.number(),
+  radiusFeet: z.coerce.number().min(200).max(3_500),
+});
+
+const cleaningSchema = z.object({ afterCleaning: z.stringbool().default(false) });
 
 // When someone wants to park. Without a day and time: this moment
 const staySchema = z
@@ -75,6 +91,36 @@ app.get("/api/nearby", async (req, res) => {
     hydrantFeet,
     updatedAt: lastImport?.finishedAt ?? null,
   });
+});
+
+// Places by name or kind, and addresses: ?text=&latitude=&longitude=
+// The point is what the map shows: closer places come first
+app.get("/api/search", async (req, res) => {
+  const { text, ...near } = searchSchema.parse(req.query);
+  res.json(await findDestinations(text, near));
+});
+
+// Where to park near a destination: ?latitude=&longitude=&radiusFeet=
+// Add &afterCleaning=true for curbs where street cleaning ends at that time
+app.get("/api/spots", async (req, res) => {
+  const { radiusFeet, ...destination } = spotsSchema.parse(req.query);
+  const { afterCleaning } = cleaningSchema.parse(req.query);
+  res.json(await getSpots(destination, radiusFeet, staySchema.parse(req.query), afterCleaning));
+});
+
+// When street cleaning ends nearby, to be first on an empty block:
+// ?latitude=&longitude=&radiusFeet=&durationMinutes=
+app.get("/api/sweeps", async (req, res) => {
+  const { radiusFeet, ...destination } = spotsSchema.parse(req.query);
+  const { minutes } = staySchema.parse(req.query);
+  res.json(await getSweeps(destination, radiusFeet, minutes));
+});
+
+// Curbs to park at for a week (WEEK) or to switch sides on (SWAP), in the whole city
+app.get("/api/finds/:kind", async (req, res) => {
+  const finds = await getFinds(z.enum(["WEEK", "SWAP"]).parse(req.params.kind));
+  res.type("json").setHeader("Content-Encoding", "gzip");
+  res.send(finds);
 });
 
 // One map layer: /api/layers/BUS_STOP?west=&south=&east=&north=

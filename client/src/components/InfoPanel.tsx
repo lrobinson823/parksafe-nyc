@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import type { Nearby, Place, Rule, StreetSide, WeekTime } from "../api";
+import type { FindInfo, Nearby, Place, Rule, StreetSide, WeekTime } from "../api";
+import { describeFind, formatSweep, SIDES } from "../finds";
 import { formatFieldName, formatFieldValue, formatStreet } from "../format";
 import { LAYER_ICONS } from "../icons";
 import { LAYERS } from "../layers";
@@ -10,7 +11,6 @@ import { getVerdict } from "../verdict";
 import { Icon } from "./Icon";
 import { RuleRow } from "./RuleRow";
 
-const SIDES: Record<string, string> = { N: "North", S: "South", E: "East", W: "West" };
 const HYDRANT_WARNING_FEET = 30; // Twice the legal 15 feet, because taps aren't exact
 
 const VERDICT_COLORS = {
@@ -24,7 +24,7 @@ export type Selection =
   | { type: "place"; place: Place }
   | { type: "loading" }
   | { type: "error" }
-  | { type: "nearby"; nearby: Nearby; plan: Plan | null };
+  | { type: "nearby"; nearby: Nearby; plan: Plan | null; find: FindInfo | null };
 
 export function InfoPanel({ selection, onClose }: { selection: Selection; onClose: () => void }) {
   return (
@@ -46,7 +46,7 @@ function renderSelection(selection: Selection): ReactNode {
     case "error":
       return <Text style={styles.body}>Couldn't load the parking rules. Try again in a moment.</Text>;
     case "nearby":
-      return <NearbyInfo nearby={selection.nearby} plan={selection.plan} />;
+      return <NearbyInfo {...selection} />;
   }
 }
 
@@ -78,6 +78,9 @@ function PlaceInfo({ place }: { place: Place }) {
           We don't know if a plug is free right now. Check with the charging network.
         </Text>
       )}
+      {place.kind === "GAS_STATION" && (
+        <Text style={styles.body}>We don't have prices or opening hours.</Text>
+      )}
       {place.kind === "STREET_CLOSURE" && (
         <Text style={styles.body}>
           From a construction permit. The street may not be closed the whole time.
@@ -87,7 +90,13 @@ function PlaceInfo({ place }: { place: Place }) {
   );
 }
 
-function NearbyInfo({ nearby, plan }: { nearby: Nearby; plan: Plan | null }) {
+interface NearbyInfoProps {
+  nearby: Nearby;
+  plan: Plan | null;
+  find: FindInfo | null;
+}
+
+function NearbyInfo({ nearby, plan, find }: NearbyInfoProps) {
   const [showAll, setShowAll] = useState(false);
   if (!nearby.insideNyc) {
     return (
@@ -106,6 +115,7 @@ function NearbyInfo({ nearby, plan }: { nearby: Nearby; plan: Plan | null }) {
   return (
     <>
       {curb && <SideTitle side={curb} />}
+      {find && <FindTip find={find} />}
       {plan && <Text style={styles.when}>For {formatPlanRange(plan, getNycNow())}</Text>}
       <View style={[styles.verdict, { backgroundColor: background }, !curb && styles.verdictFirst]}>
         <Text role="heading" style={[styles.verdictTitle, { color: text }]}>
@@ -146,11 +156,30 @@ function NearbyInfo({ nearby, plan }: { nearby: Nearby; plan: Plan | null }) {
   );
 }
 
+// Why this curb is highlighted
+function FindTip({ find }: { find: FindInfo }) {
+  return (
+    <View style={styles.find}>
+      {find.sides.map(({ side, sweeps }) => (
+        <Text key={side} style={styles.findTitle}>
+          {find.swaps.length > 0 ? `${formatStreet(SIDES[side]!)} side swept ` : "Swept "}
+          {sweeps.map(formatSweep).join(", ")}
+        </Text>
+      ))}
+      {describeFind(find).map((text) => (
+        <Text key={text} style={styles.findText}>
+          {text}
+        </Text>
+      ))}
+    </View>
+  );
+}
+
 function SideTitle({ side: { street, side, from, to } }: { side: Omit<StreetSide, "rules"> }) {
   return (
     <View style={styles.sideTitle}>
       <Text style={styles.street}>
-        {formatStreet(street)}, {SIDES[side]?.toLowerCase() ?? side} side
+        {formatStreet(street)}, {SIDES[side] ?? side} side
       </Text>
       <Text style={styles.between}>
         {formatStreet(from)} to {formatStreet(to)}
@@ -202,6 +231,9 @@ const styles = StyleSheet.create({
     marginTop: 6,
     padding: 10,
   },
+  find: { borderRadius: 12, backgroundColor: colors.found, gap: 5, padding: 14 },
+  findTitle: { color: colors.white, fontSize: 15, fontWeight: "800" },
+  findText: { color: colors.white, fontSize: 14, lineHeight: 20 },
   side: { marginTop: 14 },
   sideTitle: { paddingRight: 36 },
   verdict: { borderRadius: 12, gap: 3, marginTop: 4, marginBottom: 6, padding: 14 },

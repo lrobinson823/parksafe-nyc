@@ -1,6 +1,6 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import type { LayerKind } from "../api";
-import { LAYER_ICONS, PARKING_ICON } from "../icons";
+import type { FindKind, LayerKind } from "../api";
+import { LAYER_ICONS, PARKING_ICON, SWAP_ICON, WEEK_ICON } from "../icons";
 import { LAYERS } from "../layers";
 import { colors } from "../theme";
 import { Icon } from "./Icon";
@@ -9,12 +9,15 @@ interface LayerBarProps {
   wrap: boolean; // Several rows instead of one that scrolls sideways
   showRules: boolean;
   visibleLayers: ReadonlySet<LayerKind>;
+  finder: FindKind | null;
   onToggleRules: () => void;
+  onToggleFinder: (kind: FindKind) => void;
   onToggleLayer: (kind: LayerKind) => void;
 }
 
 export function LayerBar(props: LayerBarProps) {
-  const { wrap, showRules, visibleLayers, onToggleRules, onToggleLayer } = props;
+  const { wrap, showRules, visibleLayers, finder } = props;
+  const { onToggleRules, onToggleFinder, onToggleLayer } = props;
   const chips = (
     <>
       <Chip
@@ -23,6 +26,20 @@ export function LayerBar(props: LayerBarProps) {
         color={colors.restricted}
         on={showRules}
         onPress={onToggleRules}
+      />
+      <Chip
+        label="Park for a week"
+        icon={WEEK_ICON}
+        color={colors.found}
+        on={finder === "WEEK"}
+        onPress={() => onToggleFinder("WEEK")}
+      />
+      <Chip
+        label="Easy swaps"
+        icon={SWAP_ICON}
+        color={colors.found}
+        on={finder === "SWAP"}
+        onPress={() => onToggleFinder("SWAP")}
       />
       {LAYERS.toReversed().map(({ kind, label, color }) => (
         <Chip

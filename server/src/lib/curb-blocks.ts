@@ -16,9 +16,9 @@ import {
 import { cutCurbLine, findCurbLine, type CurbLine } from "./curb-line";
 import {
   getTurn,
-  normalizeStreet,
   pointOnBlock,
   type BlockPath,
+  type PlacedFeet,
   type StreetMap,
 } from "./street-map";
 
@@ -146,12 +146,13 @@ export function buildCurb(signs: BlockSign[], rules: BlockRule[], streetMap: Str
       const opposite = sides.find((other) => other !== side && other.direction);
       const near: LatLng | null = curbSigns.find(({ position }) => position)?.position ?? null;
       const lastSignFeet = Math.max(...curbSigns.map(({ distanceFeet }) => distanceFeet));
-      const path = streetMap.findBlock({
-        ...sign,
-        outerSide: getOuterSide(sign),
-        minLengthFeet: lastSignFeet,
-        near,
-      });
+      const located = curbSigns
+        .flatMap(({ distanceFeet: feet, position }) => (position ? [{ feet, point: position }] : []))
+        .sort((a, b) => a.feet - b.feet);
+      const query = { ...sign, outerSide: getOuterSide(sign), minLengthFeet: lastSignFeet, near };
+      const namedPath = streetMap.findBlock(query);
+      // Without a second corner: from the first one, if a sign's position agrees
+      const path = namedPath ?? (side.direction ? null : streetMap.findBlockFromCorner(query, located));
 
       // Best: measure along the street map. NYC's positions for single signs
       // are often a little off, which would draw crooked curbs.
@@ -175,6 +176,7 @@ export function buildCurb(signs: BlockSign[], rules: BlockRule[], streetMap: Str
           if (errorFeet !== null && errorFeet <= CLOSE_FEET) trust++;
           if (path.lengthFeet - lastSignFeet > MAX_CURB_AFTER_LAST_SIGN) trust--;
           if (!curbLine.surveyed) trust--;
+          if (!namedPath) trust = Math.min(trust, 1);
         }
       }
       // Then: NYC's own positions.
@@ -190,7 +192,18 @@ export function buildCurb(signs: BlockSign[], rules: BlockRule[], streetMap: Str
         unplacedSides++;
         continue;
       }
-      curbLine ??= findCurbNearSigns(result.stretches, sign.sideOfStreet, lines);
+      let isSure = true;
+      if (!curbLine) {
+        const nearSigns = findCurbNearSigns(result.stretches, sign.sideOfStreet, lines);
+        // Some signs are drawn on the sidewalk, in the road or across the street.
+        // So rather look from the middle of the street they name.
+        if (side.direction && !isOpposite(path, side.direction)) {
+          curbLine = findCurbOfStreet(result.stretches, sign, located, streetMap, lines);
+        }
+        // The corners say it's elsewhere on this street, and so may the curb
+        isSure = !path || nearSigns !== null;
+        curbLine ??= nearSigns;
+      }
       if (!curbLine) {
         unplacedSides++;
         continue;
@@ -199,14 +212,14 @@ export function buildCurb(signs: BlockSign[], rules: BlockRule[], streetMap: Str
       const line = curbLine;
       placedSides.push({
         sign,
-        street: `${sign.borough}|${normalizeStreet(sign.onStreet)}`,
+        street: streetMap.getKey(sign.borough, sign.onStreet),
         side: sign.sideOfStreet,
         trust,
         pieces: result.stretches.flatMap(({ startFeet, endFeet, ruleIds, confirmed }) =>
           cutCurbLine(line, startFeet, endFeet).map((points) => ({
             points,
             ruleIds,
-            confirmed: confirmed && line.surveyed, // An estimated place isn't sure either
+            confirmed: confirmed && line.surveyed && isSure, // An estimated place isn't sure either
           })),
         ),
       });
@@ -259,6 +272,33 @@ function findCurbNearSigns(
   if (!curb.surveyed) return null;
   const points = curb.points.map((point) => ({ ...point, feet: point.feet + first.startFeet }));
   return { points, surveyed: true };
+}
+
+// For signs too far from any curb: takes the curb of the street they name, as
+// long as that street runs right beside them.
+function findCurbOfStreet(
+  stretches: CurbStretch[],
+  sign: BlockSign,
+  located: PlacedFeet[],
+  streetMap: StreetMap,
+  lines: { curbs: LineMap; roads: LineMap },
+): CurbLine | null {
+  const startFeet = Math.min(...stretches.map((stretch) => stretch.startFeet));
+  const endFeet = Math.max(...stretches.map((stretch) => stretch.endFeet));
+  const path = streetMap.findStreetBeside(sign, located, startFeet, endFeet);
+  if (!path) return null;
+  const curb = findCurbLine(path, sign.sideOfStreet, lines);
+  if (!curb.surveyed) return null;
+  const points = curb.points.map((point) => ({ ...point, feet: point.feet + path.startFeet }));
+  return { points, surveyed: true };
+}
+
+// Do the signs run the other way than the block between the two corners? Then
+// NYC mixed up the corners or the positions, and there's no telling which.
+function isOpposite(path: BlockPath | null, { north, east }: Direction): boolean {
+  if (!path) return false;
+  const along = alongPath(path.points);
+  return along.north * north + along.east * east < 0;
 }
 
 // How far the signs stand from where the street map puts them. null = NYC's

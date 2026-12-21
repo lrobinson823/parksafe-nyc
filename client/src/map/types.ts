@@ -1,4 +1,4 @@
-import type { CurbStatus, LayerKind, Place, Point } from "../api";
+import type { CurbStatus, FindInfo, Finds, LayerKind, Place, Point, Spot } from "../api";
 import type { Plan } from "../plan";
 
 export interface Focus extends Point {
@@ -13,9 +13,14 @@ export interface NycMapProps {
   plan: Plan | null; // Show the rules for this time. null = now
   selectedLine: [number, number][] | null; // The curb the panel is about
   selectedPoint: Point | null;
+  destination: Point | null;
+  radiusFeet: number; // Drawn around the destination
+  spots: Spot[]; // Suggestions, shown as yellow P badges
+  finds: Finds | null; // Curbs to highlight in the whole city
+  findDay: number | null; // Only those swept on this day
   focus: Focus | null; // Set to a new object to move the map there
-  onSelectPoint: (point: Point) => void;
+  onSelectPoint: (point: Point, find?: FindInfo) => void;
   onSelectPlace: (place: Place) => void;
-  onZoomChange: (zoom: number) => void;
+  onMove: (zoom: number, center: Point) => void;
   onLoadError: (failed: boolean) => void;
 }

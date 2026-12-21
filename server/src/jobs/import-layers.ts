@@ -1,5 +1,6 @@
 // Replaces our copy of the map layers (transit, meters, bus lanes, closures...)
 // with the latest ones. Run with: npm run import:layers
+// Only some of them: npm run import:layers -- GAS_STATION EV_CHARGER
 
 import type { LayerKind } from "../generated/prisma/enums";
 import type { Prisma } from "../generated/prisma/client";
@@ -80,9 +81,13 @@ async function run(kind: LayerKind, job: Promise<string>): Promise<void> {
 async function main(): Promise<void> {
   const placeKinds = Object.keys(placeSources) as (keyof typeof placeSources)[];
   const segmentKinds = Object.keys(segmentSources) as (keyof typeof segmentSources)[];
+  const chosen = process.argv.slice(2);
+  const unknown = chosen.filter((kind) => !(kind in placeSources) && !(kind in segmentSources));
+  if (unknown.length > 0) throw new Error(`Unknown layers: ${unknown.join(", ")}`);
+  const isChosen = (kind: LayerKind) => chosen.length === 0 || chosen.includes(kind);
   await Promise.all([
-    ...placeKinds.map((kind) => run(kind, importPlaces(kind))),
-    ...segmentKinds.map((kind) => run(kind, importSegments(kind))),
+    ...placeKinds.filter(isChosen).map((kind) => run(kind, importPlaces(kind))),
+    ...segmentKinds.filter(isChosen).map((kind) => run(kind, importSegments(kind))),
   ]);
   await prisma.$disconnect();
 }

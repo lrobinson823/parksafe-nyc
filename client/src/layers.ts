@@ -22,6 +22,7 @@ export const LAYERS: LayerConfig[] = [
   { kind: "CARSHARE_SPACE", label: "Carshare", color: "#C2508C", minZoom: 11, shape: "point" },
   { kind: "LINKNYC_KIOSK", label: "Wi-Fi", color: "#0B87C4", minZoom: 12.5, shape: "point" },
   { kind: "RESTROOM", label: "Restrooms", color: "#3B4A9C", minZoom: 11, shape: "point" },
+  { kind: "GAS_STATION", label: "Gas stations", color: "#D9640B", minZoom: 8, shape: "point" },
   { kind: "EV_CHARGER", label: "EV charging", color: "#4C9A1E", minZoom: 10, shape: "point" },
   { kind: "SUBWAY_ENTRANCE", label: "Subway entrances", color: "#3A3F45", minZoom: 15, shape: "point" },
   { kind: "SUBWAY_STATION", label: "Subway", color: "#111111", minZoom: 11, shape: "point" },

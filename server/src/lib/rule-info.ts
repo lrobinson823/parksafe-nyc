@@ -55,7 +55,10 @@ export function getRuleKey(rule: SignRule): string {
 type StatusFields = Pick<RuleInfo, "applies" | "overLimit" | "category" | "commercialOnly">;
 
 // Meters and time limits still let you park, unless only trucks may.
-function isParkable({ category, commercialOnly }: StatusFields): boolean {
+export function isParkable({
+  category,
+  commercialOnly,
+}: Pick<RuleInfo, "category" | "commercialOnly">): boolean {
   return (category === "METERED" || category === "TIME_LIMIT") && !commercialOnly;
 }
 
