@@ -11,21 +11,23 @@
     "db:studio": "prisma studio",
     "import:signs": "tsx src/jobs/import-signs.ts",
     "import:layers": "tsx src/jobs/import-layers.ts",
-    "import:places": "tsx src/jobs/import-places.ts"
+    "import:places": "tsx src/jobs/import-places.ts",
+    "start": "prisma migrate deploy && NODE_ENV=production tsx src/index.ts",
+    "refresh": "tsx src/jobs/import-signs.ts && tsx src/jobs/import-layers.ts"
   },
   "dependencies": {
     "@duckdb/node-api": "^2.0.1-r.1",
     "@prisma/client": "^6.19.3",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
+    "prisma": "^6.19.3",
     "proj4": "^2.23.0",
+    "tsx": "^4.23.16",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
-    "prisma": "^6.19.3",
-    "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
   }

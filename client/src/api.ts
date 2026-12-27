@@ -1,7 +1,10 @@
 import type { FeatureCollection, MultiLineString } from "geojson";
 import type { Plan } from "./plan";
 
-const API_URL = process.env.EXPO_PUBLIC_API_URL || "http://localhost:4000";
+// Online, the server sends both the page and its data, so the address is the same
+const API_URL =
+  process.env.EXPO_PUBLIC_API_URL ??
+  (process.env.NODE_ENV === "production" ? "" : "http://localhost:4000");
 
 export type LayerKind =
   | "SUBWAY_STATION"

@@ -15,9 +15,15 @@
     "db:studio": "npm run db:studio --workspace=server",
     "import:signs": "npm run import:signs --workspace=server",
     "import:layers": "npm run import:layers --workspace=server",
-    "import:places": "npm run import:places --workspace=server"
+    "import:places": "npm run import:places --workspace=server",
+    "build": "npm run build --workspace=client",
+    "start": "npm run start --workspace=server",
+    "refresh": "npm run refresh --workspace=server"
   },
   "devDependencies": {
     "concurrently": "^10.1.0"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

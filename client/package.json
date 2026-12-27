@@ -27,7 +27,8 @@
     "postinstall": "node scripts/copy-map-worker.mjs",
     "dev": "expo start --web --port 8081",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build": "expo export --platform web"
   },
   "private": true
 }

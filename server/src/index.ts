@@ -1,4 +1,6 @@
 import "dotenv/config";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 import { LayerKind } from "./generated/prisma/enums";
@@ -13,6 +15,9 @@ import { toNextDate, toNycWeekTime, type Stay } from "./lib/rule-status";
 import { getNearestHydrantFeet, getSignsNear } from "./lib/signs-near";
 
 const PORT = Number(process.env.PORT || 4000);
+const IS_ONLINE = process.env.NODE_ENV === "production";
+// The web app, once built with: npm run build
+const WEB_APP = path.join(__dirname, "../../client/dist");
 // Where the web app runs. Browsers block other sites from reading our API.
 const APP_ORIGIN = process.env.APP_ORIGIN || "http://localhost:8081";
 
@@ -132,6 +137,29 @@ app.get("/api/layers/:kind", async (req, res) => {
   else res.status(413).json(TOO_MANY);
 });
 
+// For Railway to check that the server and the database work
+app.get("/api/health", async (_req, res) => {
+  await prisma.$queryRaw`SELECT 1`;
+  res.json({ ok: true });
+});
+
+app.use("/api", (_req, res) => {
+  res.status(404).json({ error: "Not found" });
+});
+
+if (existsSync(WEB_APP)) {
+  // Built files have a fingerprint in their name, so browsers can keep them.
+  // index.html must always be fresh, or people get an old version.
+  app.use(
+    express.static(WEB_APP, {
+      setHeaders: (res, file) => {
+        const keep = file.includes(`${path.sep}_expo${path.sep}`) || file.includes(`${path.sep}assets${path.sep}`);
+        res.setHeader("Cache-Control", keep ? "public, max-age=31536000, immutable" : "no-cache");
+      },
+    }),
+  );
+}
+
 app.use((_req, res) => {
   res.status(404).json({ error: "Not found" });
 });
@@ -145,8 +173,8 @@ app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
   res.status(500).json({ error: "Something went wrong" });
 });
 
-// 127.0.0.1: only this computer can reach it during development
-app.listen(PORT, "127.0.0.1", (error) => {
+// During development only this computer can reach it. Online, everyone can.
+app.listen(PORT, IS_ONLINE ? "0.0.0.0" : "127.0.0.1", (error) => {
   if (error) throw error;
   console.log(`API running at http://localhost:${PORT}`);
 });

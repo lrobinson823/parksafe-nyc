@@ -248,3 +248,11 @@ Costs: Apple Developer account $99/year, hosting about $0–20/month to start. A
 - **Competitors:** SpotAngels and others. Stand out by being NYC-only, alerts-first, and easy to read.
 - **Name:** check the App Store and search trademarks for "ParkSafe" before launch.
 - **Liability:** show a disclaimer that the posted sign always takes priority.
+
+## Running online (Railway)
+
+One Railway service runs the server, which also sends the web app, so both have one address. `railway.json` holds the commands: `npm run build` builds the web app into `client/dist`, and `npm start` applies database migrations and starts the server. Railway checks `/api/health`.
+
+- **Settings (variables):** `DATABASE_URL` (from Railway's Postgres), `SOCRATA_APP_TOKEN`, `NLR_API_KEY`. Railway sets `PORT` itself.
+- **Data:** copy the local database once with `pg_dump` and `pg_restore` rather than running every import there.
+- **Daily refresh:** a second service from the same repository, with start command `npm run refresh` and a cron schedule. It imports signs, then map layers. Places (`npm run import:places`) change slowly: run it by hand now and then.
