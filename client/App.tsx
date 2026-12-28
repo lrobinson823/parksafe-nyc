@@ -1,6 +1,13 @@
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import {
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import {
   fetchFinds,
   fetchNearby,
@@ -18,6 +25,7 @@ import {
   type Sweep,
   type WeekTime,
 } from "./src/api";
+import { AboutPanel } from "./src/components/AboutPanel";
 import { FinderPanel } from "./src/components/FinderPanel";
 import { InfoPanel, type Selection } from "./src/components/InfoPanel";
 import { LayerBar } from "./src/components/LayerBar";
@@ -63,9 +71,13 @@ export default function App() {
   const { width, height } = useWindowDimensions();
   const isWide = width >= WIDE_SCREEN;
   // Only parking rules at first: people turn on what else they want
-  const [visibleLayers, setVisibleLayers] = useState<ReadonlySet<LayerKind>>(new Set<LayerKind>());
+  const [visibleLayers, setVisibleLayers] = useState<ReadonlySet<LayerKind>>(
+    new Set<LayerKind>(),
+  );
   const [showRules, setShowRules] = useState(true);
-  const [hiddenStatuses, setHiddenStatuses] = useState<ReadonlySet<CurbStatus>>(new Set());
+  const [hiddenStatuses, setHiddenStatuses] = useState<ReadonlySet<CurbStatus>>(
+    new Set(),
+  );
   const [chosenPlan, setPlan] = useState<Plan | null>(null); // null = right now
   const [sweepDay, setSweepDay] = useState<SweepDay | null>(null); // null = don't look for sweeping
   const [sweeps, setSweeps] = useState<Sweep[] | "error" | null>(null); // null = loading
@@ -75,6 +87,7 @@ export default function App() {
   const [zoom, setZoom] = useState(0);
   const [loadFailed, setLoadFailed] = useState(false);
   const [selection, setSelection] = useState<Selection | null>(null);
+  const [showAbout, setShowAbout] = useState(isFirstVisit); // What ParkSafe is for
   const [selectedPoint, setSelectedPoint] = useState<Point | null>(null);
   const [focus, setFocus] = useState<Focus | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -96,8 +109,17 @@ export default function App() {
 
   // After sweeping, the plan starts when it ends
   const plan = useMemo(() => {
-    if (!chosenPlan || sweepDay === null || !sweepsAhead || sweepsAhead === "error") return chosenPlan;
-    return { ...chosenPlan, ...(pickedTime ?? getBestSweep(sweepsAhead)?.ends) };
+    if (
+      !chosenPlan ||
+      sweepDay === null ||
+      !sweepsAhead ||
+      sweepsAhead === "error"
+    )
+      return chosenPlan;
+    return {
+      ...chosenPlan,
+      ...(pickedTime ?? getBestSweep(sweepsAhead)?.ends),
+    };
   }, [chosenPlan, sweepDay, sweepsAhead, pickedTime]);
 
   const afterCleaning = sweepDay !== null;
@@ -105,7 +127,12 @@ export default function App() {
   useEffect(() => {
     if (!destination || !afterCleaning || !durationMinutes) return;
     const request = new AbortController();
-    fetchSweeps(destination, walkToFeet(walkMinutes), durationMinutes, request.signal)
+    fetchSweeps(
+      destination,
+      walkToFeet(walkMinutes),
+      durationMinutes,
+      request.signal,
+    )
       .then(setSweeps)
       .catch(() => {
         if (!request.signal.aborted) setSweeps("error");
@@ -116,7 +143,13 @@ export default function App() {
   useEffect(() => {
     if (!destination || !plan) return;
     const request = new AbortController();
-    fetchSpots(destination, walkToFeet(walkMinutes), plan, afterCleaning, request.signal)
+    fetchSpots(
+      destination,
+      walkToFeet(walkMinutes),
+      plan,
+      afterCleaning,
+      request.signal,
+    )
       .then(setSpots)
       .catch(() => {
         if (!request.signal.aborted) setSpots("error");
@@ -135,6 +168,16 @@ export default function App() {
     return () => request.abort();
   }, [finder]);
 
+  // Anything else the person opens takes the place of the about card
+  useEffect(() => {
+    if (selection || isPlanning || finder || destination) closeAbout();
+  }, [selection, isPlanning, finder, destination]);
+
+  function closeAbout() {
+    setShowAbout(false);
+    rememberVisit();
+  }
+
   function changeFinder(next: FindKind | null) {
     clearSelection();
     setIsPlanning(false);
@@ -145,8 +188,14 @@ export default function App() {
   }
 
   function showArea(point: Point, minutes: number) {
-    const room = isWide ? Math.min(width - 400, height - 160) : Math.min(width, height * 0.4);
-    setFocus({ ...point, zoom: getZoomFor(walkToFeet(minutes), room), raised: !isWide });
+    const room = isWide
+      ? Math.min(width - 400, height - 160)
+      : Math.min(width, height * 0.4);
+    setFocus({
+      ...point,
+      zoom: getZoomFor(walkToFeet(minutes), room),
+      raised: !isWide,
+    });
   }
 
   function selectDestination(next: Destination) {
@@ -186,7 +235,8 @@ export default function App() {
   }
 
   function changePlan(next: Plan | null) {
-    const isSameTime = next && plan && next.day === plan.day && next.minute === plan.minute;
+    const isSameTime =
+      next && plan && next.day === plan.day && next.minute === plan.minute;
     if (!isSameTime) setSweepDay(null);
     setPickedTime(null);
     setPlan(next);
@@ -205,7 +255,11 @@ export default function App() {
     setSelectedPoint(null);
   }
 
-  async function selectPoint(point: Point, forPlan = plan, find: FindInfo | null = null) {
+  async function selectPoint(
+    point: Point,
+    forPlan = plan,
+    find: FindInfo | null = null,
+  ) {
     nearbyRequest.current?.abort(); // Only the latest tap counts
     const request = new AbortController();
     nearbyRequest.current = request;
@@ -239,12 +293,18 @@ export default function App() {
     setMessage("Finding you…");
     navigator.geolocation.getCurrentPosition(
       async ({ coords }) => {
-        const point = { latitude: coords.latitude, longitude: coords.longitude };
+        const point = {
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+        };
         if (await selectPoint(point)) {
           setFocus({ ...point, zoom: STREET_ZOOM, raised: !isWide });
         }
       },
-      () => setMessage("We couldn't get your location. Check your browser's permission."),
+      () =>
+        setMessage(
+          "We couldn't get your location. Check your browser's permission.",
+        ),
       { enableHighAccuracy: true, timeout: 10_000 },
     );
   }
@@ -261,7 +321,11 @@ export default function App() {
     (loadFailed ? "Some map data didn't load. Is the server running?" : null) ??
     (rulesHidden ? "Zoom in to see parking rules" : null);
 
-  const when = !plan ? "Now" : sweepDay === null ? formatPlan(plan) : formatSweepDay(sweepDay);
+  const when = !plan
+    ? "Now"
+    : sweepDay === null
+      ? formatPlan(plan)
+      : formatSweepDay(sweepDay);
 
   const search = (
     <SearchBox
@@ -287,7 +351,11 @@ export default function App() {
         selectedLine={selectedLine}
         destination={destination}
         radiusFeet={walkToFeet(walkMinutes)}
-        spots={!finder && destination && spots && spots !== "error" ? spots.spots : NO_SPOTS}
+        spots={
+          !finder && destination && spots && spots !== "error"
+            ? spots.spots
+            : NO_SPOTS
+        }
         finds={finder && finds !== "error" ? finds : null}
         findFilter={toFindFilter(findDay, findTime)}
         focus={focus}
@@ -306,7 +374,12 @@ export default function App() {
 
       <View style={styles.top}>
         <View style={styles.header}>
-          <View style={styles.brand}>
+          <Pressable
+            role="button"
+            aria-label="About ParkSafe NYC"
+            onPress={() => (showAbout ? closeAbout() : setShowAbout(true))}
+            style={styles.brand}
+          >
             <View style={styles.logo}>
               <Text style={styles.logoText}>P</Text>
             </View>
@@ -316,7 +389,7 @@ export default function App() {
               </Text>
               <Text style={styles.tagline}>Find a spot. Not a ticket.</Text>
             </View>
-          </View>
+          </Pressable>
           {isWide && <View style={styles.search}>{search}</View>}
           <Pressable
             role="button"
@@ -340,7 +413,9 @@ export default function App() {
             setShowRules(!rulesVisible);
           }}
           onToggleFinder={(kind) => changeFinder(kind === finder ? null : kind)}
-          onToggleLayer={(kind) => setVisibleLayers(toggle(visibleLayers, kind))}
+          onToggleLayer={(kind) =>
+            setVisibleLayers(toggle(visibleLayers, kind))
+          }
         />
         {notice && (
           <View style={styles.notice}>
@@ -386,27 +461,45 @@ export default function App() {
             spots={spots}
             onChangeWalk={changeWalk}
             onChangeSweepDay={changeSweepDay}
-            onChangeStay={(minutes) => changePlan({ ...plan, durationMinutes: minutes })}
+            onChangeStay={(minutes) =>
+              changePlan({ ...plan, durationMinutes: minutes })
+            }
             onPickTime={(start) =>
-              sweepDay === null ? changePlan({ ...plan, ...start }) : setPickedTime(start)
+              sweepDay === null
+                ? changePlan({ ...plan, ...start })
+                : setPickedTime(start)
             }
             onOpenPlanner={openPlanner}
             onSelect={selectSpot}
           />
+        ) : showAbout ? (
+          <AboutPanel onClose={closeAbout} />
         ) : (
           rulesVisible &&
           !rulesHidden && (
             <Legend
               when={plan && formatPlanRange(plan, getNycNow())}
               hiddenStatuses={hiddenStatuses}
-              onToggle={(status) => setHiddenStatuses(toggle(hiddenStatuses, status))}
+              onToggle={(status) =>
+                setHiddenStatuses(toggle(hiddenStatuses, status))
+              }
             />
           )
         )}
       </View>
 
-      {(isWide || (!selection && !isPlanning && !destination && !finder)) && (
-        <Pressable role="button" aria-label="Show my location" onPress={locate} style={styles.locate}>
+      {(isWide ||
+        (!selection &&
+          !isPlanning &&
+          !destination &&
+          !finder &&
+          !showAbout)) && (
+        <Pressable
+          role="button"
+          aria-label="Show my location"
+          onPress={locate}
+          style={styles.locate}
+        >
           <View style={styles.locateRing}>
             <View style={styles.locateDot} />
           </View>
@@ -417,9 +510,34 @@ export default function App() {
   );
 }
 
+const SEEN_KEY = "parksafe.seenAbout";
+
+// Only the web app remembers visits for now
+function isFirstVisit(): boolean {
+  try {
+    return Platform.OS === "web" && !window.localStorage.getItem(SEEN_KEY);
+  } catch {
+    return false; // Storage blocked: don't show the card on every visit
+  }
+}
+
+function rememberVisit() {
+  try {
+    if (Platform.OS === "web") window.localStorage.setItem(SEEN_KEY, "1");
+  } catch {
+    // Storage blocked: nothing to remember
+  }
+}
+
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.outside, overflow: "hidden" },
-  top: { position: "absolute", top: 12, left: 0, right: 0, pointerEvents: "box-none" },
+  top: {
+    position: "absolute",
+    top: 12,
+    left: 0,
+    right: 0,
+    pointerEvents: "box-none",
+  },
   header: {
     flexDirection: "row",
     gap: 8,
@@ -501,5 +619,10 @@ const styles = StyleSheet.create({
     borderWidth: 2.5,
     borderColor: colors.black,
   },
-  locateDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.black },
+  locateDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.black,
+  },
 });
