@@ -252,8 +252,8 @@ Costs: Apple Developer account $99/year, hosting about $0–20/month to start. A
 
 ## Running online (Railway)
 
-One Railway service runs the server, which also sends the web app, so both have one address. `railway.json` holds the commands: `npm run build` builds the web app into `client/dist`, and `npm start` applies database migrations and starts the server. Railway checks `/api/health`.
+One Railway service runs the server, which also sends the web app, so both have one address. The commands are set in each Railway service's settings (Railway retired config files): `npm run build` builds the web app into `client/dist`, and `npm start` applies database migrations and starts the server. Healthcheck path: `/api/health`.
 
 - **Settings (variables):** `DATABASE_URL` (from Railway's Postgres), `SOCRATA_APP_TOKEN`, `NLR_API_KEY`. Railway sets `PORT` itself.
 - **Data:** copy the local database once with `pg_dump` and `pg_restore` rather than running every import there.
-- **Daily refresh:** a second service from the same repository whose config file is `railway.refresh.json`: it runs `npm run refresh` every day at 09:00 UTC (4 or 5 am in New York) and then stops. It imports signs, then map layers, each in one transaction, so the app keeps the old data if an import fails. It needs the same three variables. Places (`npm run import:places`) change slowly: run it by hand now and then.
+- **Daily refresh:** a second service (nightly-refresh) from the same repository, region US East like the database. Settings: build command `echo skip`, start command `NODE_OPTIONS=--max-old-space-size=6144 npm run refresh`, restart policy Never, no healthcheck, cron schedule in UTC (`0 12 * * *` is 7 AM in New York in winter, after NYC updates its sign data at about 6 AM). It runs and then stops; a run takes about 15 minutes. It imports signs, then map layers, each in one transaction, so the app keeps the old data if an import fails. It needs the same three variables. `SOCRATA_APP_TOKEN` is the App Token, not the Secret Token. Places (`npm run import:places`) change slowly: run it by hand now and then.
