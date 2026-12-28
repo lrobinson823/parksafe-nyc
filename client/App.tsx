@@ -25,6 +25,7 @@ import { Legend } from "./src/components/Legend";
 import { Planner } from "./src/components/Planner";
 import { SearchBox } from "./src/components/SearchBox";
 import { SpotsPanel } from "./src/components/SpotsPanel";
+import { toFindFilter, type FindTime } from "./src/finds";
 import { RULES_MIN_ZOOM } from "./src/layers";
 import { NycMap } from "./src/map/NycMap";
 import type { Focus } from "./src/map/types";
@@ -83,6 +84,7 @@ export default function App() {
   const [finder, setFinder] = useState<FindKind | null>(null); // Highlights curbs in the whole city
   const [finds, setFinds] = useState<Finds | "error" | null>(null); // null = loading
   const [findDay, setFindDay] = useState<number | null>(null); // null = any day
+  const [findTime, setFindTime] = useState<FindTime | null>(null); // When sweeping starts. null = any
   const center = useRef<Point>(undefined); // Of the map
   const nearbyRequest = useRef<AbortController | null>(null);
 
@@ -138,6 +140,7 @@ export default function App() {
     setIsPlanning(false);
     setFinds(null);
     setFindDay(null);
+    setFindTime(null);
     setFinder(next);
   }
 
@@ -286,7 +289,7 @@ export default function App() {
         radiusFeet={walkToFeet(walkMinutes)}
         spots={!finder && destination && spots && spots !== "error" ? spots.spots : NO_SPOTS}
         finds={finder && finds !== "error" ? finds : null}
-        findDay={findDay}
+        findFilter={toFindFilter(findDay, findTime)}
         focus={focus}
         onSelectPoint={handleTap}
         onSelectPlace={(place) => {
@@ -367,6 +370,8 @@ export default function App() {
             finds={finds}
             day={findDay}
             onChangeDay={setFindDay}
+            time={findTime}
+            onChangeTime={setFindTime}
             onClose={() => changeFinder(null)}
           />
         ) : destination && plan ? (

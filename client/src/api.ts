@@ -166,7 +166,7 @@ export interface FindInfo {
   }[];
 }
 
-export type Finds = FeatureCollection<MultiLineString, FindInfo & Point & { days: string }>;
+export type Finds = FeatureCollection<MultiLineString, FindInfo & Point & { when: string }>;
 
 async function get<T>(path: string, params: object, signal?: AbortSignal): Promise<T> {
   const query = new URLSearchParams(

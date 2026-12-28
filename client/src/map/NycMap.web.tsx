@@ -227,7 +227,7 @@ function parseProperty(value: unknown) {
 
 export function NycMap(props: NycMapProps) {
   const { visibleLayers, showRules, hiddenStatuses, plan, selectedPoint, selectedLine, focus } = props;
-  const { destination, radiusFeet, spots, finds, findDay } = props;
+  const { destination, radiusFeet, spots, finds, findFilter } = props;
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibreMap | null>(null);
 
@@ -416,8 +416,8 @@ export function NycMap(props: NycMapProps) {
   }, [map, finds]);
 
   useEffect(() => {
-    map?.setFilter(FINDS, findDay === null ? null : ["in", String(findDay), ["get", "days"]]);
-  }, [map, findDay]);
+    map?.setFilter(FINDS, findFilter === null ? null : ["in", findFilter, ["get", "when"]]);
+  }, [map, findFilter]);
 
   useEffect(() => {
     if (!map || !focus) return;

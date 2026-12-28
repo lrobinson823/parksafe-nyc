@@ -4,6 +4,20 @@ import { DAY_NAMES } from "./plan";
 
 export const SIDES: Record<string, string> = { N: "north", S: "south", E: "east", W: "west" };
 
+// When sweeping starts. The letters match the server's.
+export const FIND_TIMES = [
+  { letter: "n", label: "Night (12–6 AM)", spoken: "Night, 12 to 6 AM" },
+  { letter: "e", label: "6–9 AM", spoken: "6 to 9 AM" },
+  { letter: "m", label: "9–11 AM", spoken: "9 to 11 AM" },
+  { letter: "d", label: "11 AM–12 PM", spoken: "11 AM to 12 PM" },
+] as const;
+export type FindTime = (typeof FIND_TIMES)[number]["letter"];
+
+// What a curb's `when` must contain to be shown. null = show all.
+export function toFindFilter(day: number | null, time: FindTime | null): string | null {
+  return day === null && time === null ? null : `${day ?? ""}${time ?? ""}`;
+}
+
 const formatTime = ({ day, minute }: WeekTime) => `${DAY_NAMES[day]} ${formatMinute(minute)}`;
 
 // "Mon 11:30 AM to 1 PM"

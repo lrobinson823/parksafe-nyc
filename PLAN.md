@@ -172,6 +172,7 @@ Two buttons highlight curbs in the whole city. Both only use curbs where street 
 
 - **Park for a week:** cleaned once a week, so a car can stay from the end of one cleaning to the start of the next. No curb in our data is provably free of rules all week: without signs, we don't know. NYC's limit is 7 days in a row in one spot.
 - **Easy swaps:** both sides are cleaned at most twice a week, and one right before the other: later the same day or the next day. Sides are matched by place, because NYC often lists the cross streets in another order on the other side.
+- **Filters:** by the day of cleaning and, optionally, by when it starts: night (before 6 AM), 6–9 AM, 9–11 AM or 11 AM–12 PM. Most of NYC is cleaned from 8:30, 9:30 or 11:30 AM, and none starts after noon. Each find carries `when`, a day digit plus a time letter for every cleaning (`1d4m`), so the map and the count use one text search.
 
 ### Searching by name
 
@@ -255,4 +256,4 @@ One Railway service runs the server, which also sends the web app, so both have 
 
 - **Settings (variables):** `DATABASE_URL` (from Railway's Postgres), `SOCRATA_APP_TOKEN`, `NLR_API_KEY`. Railway sets `PORT` itself.
 - **Data:** copy the local database once with `pg_dump` and `pg_restore` rather than running every import there.
-- **Daily refresh:** a second service from the same repository, with start command `npm run refresh` and a cron schedule. It imports signs, then map layers. Places (`npm run import:places`) change slowly: run it by hand now and then.
+- **Daily refresh:** a second service from the same repository whose config file is `railway.refresh.json`: it runs `npm run refresh` every day at 09:00 UTC (4 or 5 am in New York) and then stops. It imports signs, then map layers, each in one transaction, so the app keeps the old data if an import fails. It needs the same three variables. Places (`npm run import:places`) change slowly: run it by hand now and then.

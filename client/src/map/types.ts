@@ -17,7 +17,7 @@ export interface NycMapProps {
   radiusFeet: number; // Drawn around the destination
   spots: Spot[]; // Suggestions, shown as yellow P badges
   finds: Finds | null; // Curbs to highlight in the whole city
-  findDay: number | null; // Only those swept on this day
+  findFilter: string | null; // Only those whose `when` contains this
   focus: Focus | null; // Set to a new object to move the map there
   onSelectPoint: (point: Point, find?: FindInfo) => void;
   onSelectPlace: (place: Place) => void;

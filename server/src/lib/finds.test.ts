@@ -26,7 +26,14 @@ it("finds curbs cleaned once a week", () => {
   expect(finds).toHaveLength(1);
   // The first two connect
   expect(finds[0]!.geometry.coordinates.map((line) => line.length)).toEqual([3, 2]);
-  expect(finds[0]!.properties).toMatchObject({ days: "1", sides: [{ side: "N" }], swaps: [] });
+  expect(finds[0]!.properties).toMatchObject({ when: "1d", sides: [{ side: "N" }], swaps: [] });
+});
+
+it("tells when cleaning starts", () => {
+  const at = (startMinute: number) =>
+    findWeekLong([curb({ sweeps: toSweeps([{ days: [3], startMinute, endMinute: startMinute + 90 }]) })])[0]!
+      .properties.when;
+  expect([0, 300, 360, 480, 540, 690, 780].map(at)).toEqual(["3n", "3n", "3e", "3e", "3m", "3d", "3d"]);
 });
 
 it("explains how to switch sides", () => {
@@ -56,7 +63,7 @@ it("finds blocks to switch sides on", () => {
   const south = (from: number, to: number) => [-74 - from / 1000, 40.69985, -74 - to / 1000, 40.69985];
   const tuesday = curb({ side: "S", sweeps: sweepsOn(2), line: south(0, 1) });
   expect(findSwaps([curb({}), tuesday])).toMatchObject([
-    { properties: { days: "12", sides: [{ side: "N" }, { side: "S" }] } },
+    { properties: { when: "1d2d", sides: [{ side: "N" }, { side: "S" }] } },
   ]);
   // Listed in the other direction
   const reversed = { ...tuesday, fromStreet: "2 AVENUE", toStreet: "1 AVENUE", line: south(1, 0) };

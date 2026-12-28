@@ -46,11 +46,21 @@ export interface Find {
   properties: {
     latitude: number; // A point on the curb
     longitude: number;
-    days: string; // "14" = cleaned on Monday and Thursday
+    when: string; // "1d4m" = cleaned on Monday from 11 AM and on Thursday from 9 AM (see TIMES)
     sides: { side: string; sweeps: Sweep[] }[];
     swaps: Swap[];
   };
 }
+
+// When cleaning starts, as a letter: most of NYC is cleaned from about 8, 9 or 11:30 AM
+const TIMES: [beforeMinute: number, letter: string][] = [
+  [6 * 60, "n"], // At night
+  [9 * 60, "e"], // Early morning
+  [11 * 60, "m"], // Morning
+  [DAY, "d"], // Late morning: the latest start in NYC is noon
+];
+const toWhen = ({ day, startMinute }: Sweep) =>
+  `${day}${TIMES.find(([before]) => startMinute < before)![1]}`;
 
 const startOf = ({ day, startMinute }: Sweep) => day * DAY + startMinute;
 const endOf = ({ day, endMinute }: Sweep) => day * DAY + endMinute;
@@ -102,14 +112,14 @@ function toFind(sides: CleanedCurb[][][], swaps: Swap[]): Find {
   const middle = Math.floor((longest.length - 1) / 2);
   const [a, b] = [longest[middle]!, longest[middle + 1] ?? longest[middle]!];
   const firsts = sides.map((blocks) => blocks[0]![0]!);
-  const days = new Set(firsts.flatMap(({ sweeps }) => sweeps.map(({ day }) => day)));
+  const when = new Set(firsts.flatMap(({ sweeps }) => sweeps.map(toWhen)));
   return {
     type: "Feature",
     geometry: { type: "MultiLineString", coordinates: lines },
     properties: {
       latitude: (a[1] + b[1]) / 2,
       longitude: (a[0] + b[0]) / 2,
-      days: [...days].sort().join(""),
+      when: [...when].sort().join(""),
       sides: firsts.map(({ side, sweeps }) => ({ side, sweeps })),
       swaps,
     },
