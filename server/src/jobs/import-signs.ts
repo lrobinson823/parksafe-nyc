@@ -1,7 +1,7 @@
 // Replaces our copy of NYC's parking signs with the latest one.
 // Run with: npm run import:signs
 
-import type { Prisma } from "../generated/prisma/client";
+import { Prisma } from "../generated/prisma/client";
 import { fetchStreetMap } from "../lib/centerlines";
 import { statePlaneToLatLng } from "../lib/coordinates";
 import { buildCurb } from "../lib/curb-blocks";
@@ -24,8 +24,13 @@ function toRuleRecord(description: string): Prisma.SignRuleCreateManyInput | nul
   const result = parseSign(description);
   if (!result.ok) return { description, parseError: result.error };
   if (!result.rule) return null;
-  const periods = result.rule.periods.map((period) => ({ ...period }));
-  return { description, ...result.rule, periods };
+  const { periods, season } = result.rule;
+  return {
+    description,
+    ...result.rule,
+    periods: periods.map((period) => ({ ...period })),
+    season: season ? { from: { ...season.from }, to: { ...season.to } } : Prisma.DbNull,
+  };
 }
 
 function toSignRecord(row: SignRow, ruleId: number) {

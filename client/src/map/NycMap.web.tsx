@@ -251,10 +251,15 @@ export function NycMap(props: NycMapProps) {
     }
     if (feature) {
       const { name, details } = feature.properties;
+      // A marker's own spot; for lines like bus lanes, where it was tapped
+      const tapped = target.unproject([x, y]);
+      const [longitude, latitude] =
+        feature.geometry.type === "Point" ? feature.geometry.coordinates : [tapped.lng, tapped.lat];
       props.onSelectPlace({
         kind: feature.source as LayerKind,
         name: String(name),
         details: parseProperty(details) ?? {},
+        point: { latitude, longitude },
       });
       return;
     }

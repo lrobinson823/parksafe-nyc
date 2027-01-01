@@ -13,7 +13,7 @@ const getRules = (stay: Stay) =>
     RULES.map(({ id, category, limitMinutes, periods }) => {
       const status = getRuleStatus(periods.map((p) => ({ ...p, days: [...p.days] })), stay);
       const overLimit = limitMinutes !== null && status.longestMinutes > limitMinutes;
-      return [id, { ...status, category, limitMinutes, overLimit, commercialOnly: false, schoolDaysOnly: false, text: "", periods: periods.map((p) => ({ ...p, days: [...p.days] })) } satisfies RuleInfo];
+      return [id, { ...status, category, limitMinutes, overLimit, commercialOnly: false, schoolDaysOnly: false, season: null, holidays: false, text: "", periods: periods.map((p) => ({ ...p, days: [...p.days] })) } satisfies RuleInfo];
     }),
   );
 const curb = (fields: Partial<NearbyCurb>): NearbyCurb => ({

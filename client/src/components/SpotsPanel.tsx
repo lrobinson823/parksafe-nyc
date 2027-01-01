@@ -25,6 +25,7 @@ import {
 } from "../spots";
 import { colors } from "../theme";
 import { ArrivalChart } from "./ArrivalChart";
+import { Directions } from "./Directions";
 
 
 
@@ -59,6 +60,7 @@ export function SpotsPanel(props: SpotsPanelProps) {
           {destination.name}
         </Text>
         {destination.area !== "" && <Text style={styles.area}>{destination.area}</Text>}
+        <Directions to={destination} label={destination.name} />
 
         <Choices label="When" name="When you can go">
           <Choice label="Set time" on={sweepDay === null} onPress={() => onChangeSweepDay(null)} />

@@ -1,4 +1,4 @@
-import type { Period, Rule, WeekTime } from "./api";
+import type { Period, Point, Rule, Season, WeekTime } from "./api";
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const END_OF_DAY = 24 * 60;
@@ -104,4 +104,25 @@ export function formatFieldValue(value: unknown): string | null {
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (value === null || value === undefined || value === "" || value === 0) return null;
   return String(value).trim();
+}
+
+const MILES_PER_DEGREE = 69; // Of latitude
+
+// "0.3 mi", "12 mi": how far from the middle of the map
+export function formatMiles(from: Point, to: Point): string {
+  const scale = Math.cos((from.latitude * Math.PI) / 180);
+  const miles =
+    MILES_PER_DEGREE *
+    Math.hypot(to.latitude - from.latitude, (to.longitude - from.longitude) * scale);
+  return `${miles < 10 ? miles.toFixed(1) : Math.round(miles)} mi`;
+}
+
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "June", "July", "Aug", "Sept", "Oct", "Nov", "Dec"];
+
+// "May 15 – Sept 30 only, and all day on holidays"
+export function formatSeason({ season, holidays }: Pick<Rule, "season" | "holidays">): string | null {
+  if (!season) return null;
+  const { from, to } = season;
+  const text = `${MONTH_NAMES[from.month - 1]} ${from.day} – ${MONTH_NAMES[to.month - 1]} ${to.day} only`;
+  return holidays ? `${text}, and all day on holidays` : text;
 }

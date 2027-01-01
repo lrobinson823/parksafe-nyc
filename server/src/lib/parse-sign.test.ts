@@ -12,6 +12,8 @@ function rule(days: number[], startMinute: number, endMinute: number) {
       schoolDaysOnly: false,
       commercialOnly: false,
       limitMinutes: null,
+      season: null,
+      holidays: false,
     },
   };
 }
@@ -83,8 +85,6 @@ describe("other kinds of sign", () => {
   });
 
   it.each([
-    "NO PARKING MAY 15 - SEPT 30 SATURDAY SUNDAY & HOLIDAYS <-> (SUPERSEDES PS-148G)",
-    "NO PARKING ANYTIME MAY 15 - SEPT 30 <-> (SUPERSEDES SP-272C)",
     "NO PARKING STADIUM EVENT <->",
     "2 HMP MONDAY-THURSDAY 8AM-7PM, 4 HMP FRIDAY 8AM-7PM <->",
     "NO STANDING FRIDAY 10PM-6AM <->", // Does the morning mean Friday or Saturday?
@@ -93,5 +93,65 @@ describe("other kinds of sign", () => {
     "Description Not Available",
   ])("refuses %s", (text) => {
     expect(parseSign(text).ok).toBe(false);
+  });
+});
+
+describe("seasonal signs", () => {
+  const summer = { from: { month: 5, day: 15 }, to: { month: 9, day: 30 } };
+  const WEEKEND = [0, 6];
+
+  // Every text here is copied from the real dataset.
+  it.each([
+    [
+      "weekends and holidays, all day",
+      "NO PARKING MAY 15 - SEPT 30 SATURDAY SUNDAY & HOLIDAYS <-> (SUPERSEDES PS-148G)",
+      { periods: [{ days: WEEKEND, startMinute: 0, endMinute: 1440 }], season: summer, holidays: true },
+    ],
+    [
+      "days first, with a typo",
+      "NO PARKING SAT SUN HOILDAYS MAY 15 - SEPT 30 <-----> (SUPERSEDED BY PS-148G)",
+      { periods: [{ days: WEEKEND, startMinute: 0, endMinute: 1440 }], season: summer, holidays: true },
+    ],
+    [
+      "anytime",
+      "NO PARKING ANYTIME MAY 15 - SEPT 30 <-> (SUPERSEDES SP-272C)",
+      { periods: ALWAYS, season: summer, holidays: false },
+    ],
+    [
+      "overnight, almost all year",
+      "MOON & STARS (SYMBOLS) NO STANDING FEB 1 - DEC 31 ALL DAYS 2PM-6AM <->",
+      {
+        category: "NO_STANDING",
+        periods: [
+          { days: ALL_DAYS, startMinute: 840, endMinute: 1440 },
+          { days: ALL_DAYS, startMinute: 0, endMinute: 360 },
+        ],
+        season: { from: { month: 2, day: 1 }, to: { month: 12, day: 31 } },
+      },
+    ],
+    [
+      "whole months, with long dashes",
+      "NO STANDING JUNE–OCTOBER 11AM–7PM EXCEPT SUNDAY <->",
+      {
+        category: "NO_STANDING",
+        periods: [{ days: MON_TO_SAT, startMinute: 660, endMinute: 1140 }],
+        season: { from: { month: 6, day: 1 }, to: { month: 10, day: 31 } },
+      },
+    ],
+  ])("reads %s", (_name, text, expected) => {
+    const result = parseSign(text);
+    expect(result.ok && result.rule).toMatchObject({ category: "NO_PARKING", ...expected });
+  });
+
+  it.each([
+    ["two seasons", "2 HMP JUNE-AUG 9AM-MIDNIGHT EXCEPT SUNDAY SEPT-MAY 9AM-7PM EXCEPT SUNDAY <-> (SUPERSEDES SP-458E & PS-162C)"],
+    ["a day that doesn't exist", "NO PARKING ANYTIME MAY 15 - SEPT 31"],
+    ["one end without a day", "NO PARKING ANYTIME MAY 15 - SEPT"],
+  ])("refuses %s", (_name, text) => {
+    expect(parseSign(text).ok).toBe(false);
+  });
+
+  it("keeps holidays out of signs without a season", () => {
+    expect(parseSign("NO PARKING SATURDAY SUNDAY & HOLIDAYS").ok).toBe(false);
   });
 });

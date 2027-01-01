@@ -8,7 +8,7 @@ const polygons = boundary.coordinates as [number, number][][][];
 
 // Ray casting: a point is inside if a line drawn from it crosses the edges an
 // odd number of times. Counting holes as edges too handles them correctly.
-function isInsidePolygon(rings: [number, number][][], { latitude, longitude }: LatLng): boolean {
+export function isInsidePolygon(rings: [number, number][][], { latitude, longitude }: LatLng): boolean {
   let inside = false;
   for (const ring of rings) {
     for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {

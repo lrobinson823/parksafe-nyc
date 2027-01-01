@@ -38,6 +38,10 @@ model SignRule {
   schoolDaysOnly Boolean       @default(false) @map("school_days_only")
   commercialOnly Boolean       @default(false) @map("commercial_only")
   limitMinutes   Int?          @map("limit_minutes") // Longest stay
+  // Only part of the year: { from: { month, day }, to: { month, day } }, see
+  // seasons.ts. null = all year
+  season         Json?
+  holidays       Boolean       @default(false) // Also all day on holidays, in season
 
   signs Sign[]
 

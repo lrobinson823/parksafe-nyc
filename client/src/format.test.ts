@@ -1,6 +1,14 @@
 import { expect, it } from "vitest";
 import type { Rule } from "./api";
-import { formatChange, formatDays, formatPeriods, formatRuleTitle, formatStreet } from "./format";
+import {
+  formatChange,
+  formatDays,
+  formatMiles,
+  formatPeriods,
+  formatRuleTitle,
+  formatSeason,
+  formatStreet,
+} from "./format";
 
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
 const WEEKDAYS = [1, 2, 3, 4, 5];
@@ -10,6 +18,8 @@ const cleaning: Rule = {
   text: "",
   category: "STREET_CLEANING",
   periods: [{ days: [1, 4], startMinute: 540, endMinute: 630 }],
+  season: null,
+  holidays: false,
   schoolDaysOnly: false,
   commercialOnly: false,
   limitMinutes: null,
@@ -60,4 +70,18 @@ it("never describes an unreadable sign as a rule", () => {
 
 it("cleans up street names", () => {
   expect(formatStreet("WEST   74 STREET")).toBe("West 74 Street");
+});
+
+it("says how far a place is", () => {
+  const bedStuy = { latitude: 40.6828, longitude: -73.9185 };
+  expect(formatMiles(bedStuy, { latitude: 40.6828, longitude: -73.9185 })).toBe("0.0 mi");
+  expect(formatMiles(bedStuy, { latitude: 40.7308, longitude: -73.9973 })).toBe("5.3 mi");
+  expect(formatMiles(bedStuy, { latitude: 40.8296, longitude: -73.9262 })).toBe("10 mi");
+});
+
+it("says when a seasonal rule applies", () => {
+  const season = { from: { month: 5, day: 15 }, to: { month: 9, day: 30 } };
+  expect(formatSeason({ season, holidays: false })).toBe("May 15 – Sept 30 only");
+  expect(formatSeason({ season, holidays: true })).toBe("May 15 – Sept 30 only, and all day on holidays");
+  expect(formatSeason({ season: null, holidays: false })).toBeNull();
 });

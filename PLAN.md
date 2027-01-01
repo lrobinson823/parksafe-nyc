@@ -127,7 +127,8 @@ Pattern: `https://data.cityofnewyork.us/resource/<id>.json` with `$where`, `$sel
 Every current parking sign, updated daily. Replaced the street-cleaning-only dataset (2x64-6f34) on 2026-12-19; it contains all of those signs. Checked against the full dataset on 2026-12-20:
 
 - 441,803 signs. 81,942 aren't parking rules (bus route panels, pay-by-cell numbers) and are skipped. The other 359,861 are stored.
-- 9,588 stored signs (2.7%) can't be parsed. They keep their text and the reason, and the app should say "check the sign". Mostly seasonal or holiday rules, stadium events, temporary construction, and "Description Not Available".
+- 7,899 stored signs (2.2%) can't be parsed. They keep their text and the reason, and the app should say "check the sign". Mostly "Description Not Available", bus stop and scooter panels, temporary construction, and stadium events.
+- Seasonal signs ("NO PARKING MAY 15 - SEPT 30 SATURDAY SUNDAY & HOLIDAYS") store a `season` and a `holidays` flag. A rule counts if any date of the stay is in season; on holidays in season (the street cleaning calendar in `cleaning-suspensions.ts`) a holidays rule lasts all day. Signs with two seasons ("JUNE-AUG ... SEPT-MAY") stay unparsed.
 - Each distinct text is parsed once. The parser never guesses: any word it doesn't know makes the sign unparsed.
 - Coordinates are NY State Plane feet (EPSG:2263), not lat/lng, and are per sign, not per block. About 8% of all signs have none: findable by street name, but not on the map.
 - One side of a block can have different rules at different points, and several signs can apply to the same spot. Don't assume one rule per side.
@@ -176,7 +177,7 @@ Two buttons highlight curbs in the whole city. Both only use curbs where street 
 
 ### Searching by name
 
-`npm run import:places` fills `search_places` with about 286,000 places: restaurants, shops, museums, offices. `/api/search` looks there, in our subway stations and in NYC Planning's address search (GeoSearch, no key). Better matches and closer places come first, and misspelled words are corrected.
+`npm run import:places` fills `search_places` with about 286,000 places: restaurants, shops, museums, offices. `/api/search` looks there, in our subway stations and in NYC Planning's address search (GeoSearch, no key). Better matches and closer places come first, and misspelled words are corrected. A landmark from NYC Planning's list called exactly what was typed ("the" aside) comes first, so "washington square park" finds the park, not shops with that name. Each result says its neighborhood and borough, from NYC Planning's 262 Neighborhood Tabulation Areas (9nt8-h7nd), which the server downloads on the first search and keeps in memory.
 
 - **Overture Maps** (monthly, free, permissive licenses; needs credit, which is in the map's info button). Left out: closed places, anything under 60% confidence (many are made-up names), and entries known only from a register of companies.
 - **Restaurant inspections** (43nn-pn8j) add about 8,300 restaurants that Overture misses.

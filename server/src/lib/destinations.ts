@@ -5,6 +5,7 @@ import { Prisma } from "../generated/prisma/client";
 import { isInsideNyc } from "./boundary";
 import type { LatLng } from "./coordinates";
 import { distanceFeet, FEET_PER_DEGREE, longitudeScale } from "./geo";
+import { findNeighborhood, getNeighborhoods } from "./neighborhoods";
 import { prisma } from "./prisma";
 import { toSearchText, toSearchWords, toTitleCase } from "./search-text";
 
@@ -24,7 +25,15 @@ const COMMON_WORD_BONUS = 0.3;
 
 export interface Destination extends LatLng {
   name: string;
-  area: string; // "Pizza restaurant, 7 Carmine St"
+  area: string; // "Pizza restaurant · 7 Carmine St · Greenwich Village, Manhattan"
+}
+
+// Before we add where it is
+interface Found extends LatLng {
+  name: string;
+  kind: string; // "Pizza restaurant", "Landmark"
+  address: string | null;
+  isLandmark?: boolean; // From NYC Planning's list of landmarks
 }
 
 const addressesSchema = z.object({
@@ -33,32 +42,36 @@ const addressesSchema = z.object({
       geometry: z.object({ coordinates: z.tuple([z.number(), z.number()]) }),
       properties: z.object({
         name: z.string(),
-        borough: z.string().optional(),
-        neighbourhood: z.string().optional(),
+        layer: z.string().optional(), // "venue" for landmarks, "address"
       }),
     }),
   ),
 });
 
-async function findAddresses(text: string): Promise<Destination[]> {
+async function findAddresses(text: string): Promise<Found[]> {
   try {
     const url = `${ADDRESS_URL}?${new URLSearchParams({ text, size: String(MAX_RESULTS) })}`;
     const response = await fetch(url, { signal: AbortSignal.timeout(4_000) });
     if (!response.ok) throw new Error(`Address search returned ${response.status}`);
     const { features } = addressesSchema.parse(await response.json());
-    return features.map(({ geometry: { coordinates }, properties }) => ({
-      name: toTitleCase(properties.name),
-      area: [properties.neighbourhood, properties.borough].filter(Boolean).join(", "),
-      longitude: coordinates[0],
-      latitude: coordinates[1],
-    }));
+    return features.map(({ geometry: { coordinates }, properties }) => {
+      const isLandmark = properties.layer === "venue" && !/^\d/.test(properties.name);
+      return {
+        name: toTitleCase(properties.name),
+        kind: isLandmark ? "Landmark" : "",
+        address: null,
+        isLandmark,
+        longitude: coordinates[0],
+        latitude: coordinates[1],
+      };
+    });
   } catch (error) {
     console.error("Address search failed", error); // Our own places still work
     return [];
   }
 }
 
-async function findStations(text: string, near: LatLng): Promise<Destination[]> {
+async function findStations(text: string, near: LatLng): Promise<Found[]> {
   const words = toSearchWords(text);
   const stations = await prisma.place.findMany({ where: { kind: "SUBWAY_STATION" } });
   const seen = new Set<string>(); // Big stations are listed once per line
@@ -67,7 +80,13 @@ async function findStations(text: string, near: LatLng): Promise<Destination[]> 
     .sort((a, b) => distanceFeet(a, near) - distanceFeet(b, near))
     .filter(({ name }) => !seen.has(name) && seen.add(name))
     .slice(0, MAX_STATIONS)
-    .map(({ name, latitude, longitude }) => ({ name, area: "Subway station", latitude, longitude }));
+    .map(({ name, latitude, longitude }) => ({
+      name,
+      kind: "Subway station",
+      address: null,
+      latitude,
+      longitude,
+    }));
 }
 
 function hasWords(name: string, words: string[]): boolean {
@@ -81,19 +100,14 @@ interface PlaceRow extends LatLng {
   address: string | null;
 }
 
-const toDestination = ({ name, category, address, latitude, longitude }: PlaceRow): Destination => {
+const toFound = ({ name, category, address, latitude, longitude }: PlaceRow): Found => {
   const kind = category.replaceAll("_", " ");
-  return {
-    name,
-    area: [kind.charAt(0).toUpperCase() + kind.slice(1), address].filter(Boolean).join(", "),
-    latitude,
-    longitude,
-  };
+  return { name, kind: kind.charAt(0).toUpperCase() + kind.slice(1), address, latitude, longitude };
 };
 
 // Better matches and closer places first. Distance counts less the farther it
 // is, so a famous name across town still beats a vague match around the corner.
-async function findPlaces(text: string, near: LatLng): Promise<Destination[]> {
+async function findPlaces(text: string, near: LatLng): Promise<Found[]> {
   const name = toSearchText(text);
   const words = toSearchWords(text);
   if (words.length === 0) return [];
@@ -120,7 +134,7 @@ async function findPlaces(text: string, near: LatLng): Promise<Destination[]> {
         END
       + CASE WHEN is_service THEN 2 ELSE 0 END
     LIMIT ${MAX_RESULTS}`;
-  return rows.map(toDestination);
+  return rows.map(toFound);
 }
 
 // "startbucks" -> "starbucks". Prefers common words, and keeps words that have
@@ -148,6 +162,15 @@ async function correctSpelling(text: string): Promise<string | null> {
 }
 
 export async function findDestinations(text: string, near: LatLng): Promise<Destination[]> {
+  const [found, neighborhoods] = await Promise.all([findAll(text, near), getNeighborhoods()]);
+  return found.map(({ name, kind, address, latitude, longitude }) => {
+    const neighborhood = neighborhoods && findNeighborhood(neighborhoods, { latitude, longitude });
+    const where = neighborhood && `${neighborhood.name}, ${neighborhood.borough}`;
+    return { name, area: [kind, address, where].filter(Boolean).join(" · "), latitude, longitude };
+  });
+}
+
+async function findAll(text: string, near: LatLng): Promise<Found[]> {
   const results = await findExactly(text, near);
   if (results.length >= ENOUGH_RESULTS) return results;
   const corrected = await correctSpelling(text);
@@ -155,7 +178,10 @@ export async function findDestinations(text: string, near: LatLng): Promise<Dest
   return [...results, ...(await findExactly(corrected, near))].slice(0, MAX_RESULTS);
 }
 
-async function findExactly(text: string, near: LatLng): Promise<Destination[]> {
+// "The Empire State Building" and "empire state building" are the same name
+const toName = (text: string) => toSearchText(text).replace(/^the /, "");
+
+async function findExactly(text: string, near: LatLng): Promise<Found[]> {
   const [places, stations, addresses] = await Promise.all([
     findPlaces(text, near),
     findStations(text, near),
@@ -166,15 +192,26 @@ async function findExactly(text: string, near: LatLng): Promise<Destination[]> {
   const isAddress = /^\d+\S*\s+\S/.test(text);
   const words = toSearchWords(text);
   const landmarks = addresses.filter(({ name }) => hasWords(name, words));
+  // A landmark called exactly what was typed is almost always the one meant,
+  // even when shops or copies with the same name are closer
+  const named = landmarks.filter(
+    ({ name, isLandmark }) => isLandmark && toName(name) === toName(text),
+  );
   const found = isAddress
     ? [...addresses, ...places]
-    : [...stations, ...places.slice(0, MAX_RESULTS - stations.length - 1), ...landmarks, ...places];
+    : [
+        ...named,
+        ...stations,
+        ...places.slice(0, MAX_RESULTS - stations.length - 1),
+        ...landmarks,
+        ...places,
+      ];
 
-  const results: Destination[] = [];
+  const results: Found[] = [];
   for (const place of found) {
     const isRepeat = results.some(
       (other) =>
-        toSearchText(other.name) === toSearchText(place.name) &&
+        toName(other.name) === toName(place.name) &&
         distanceFeet(other, place) < SAME_PLACE_FEET,
     );
     if (!isRepeat && isInsideNyc(place)) results.push(place);

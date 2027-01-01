@@ -7,6 +7,7 @@
 // could silently drop a day, and the user would get a ticket.
 
 import type { SignCategory } from "../generated/prisma/enums";
+import type { MonthDay, Season } from "./seasons";
 
 export interface Period {
   days: number[]; // 0 = Sunday ... 6 = Saturday
@@ -20,6 +21,8 @@ export interface ParsedRule {
   schoolDaysOnly: boolean; // Applies only on the periods' days that are school days
   commercialOnly: boolean; // Only commercial vehicles may use the space
   limitMinutes: number | null; // Longest stay, for meters and time limits
+  season: Season | null; // Only part of the year. null = all year
+  holidays: boolean; // Also all day on holidays, during the season
 }
 
 export type ParseResult =
@@ -51,6 +54,7 @@ const TYPO_FIXES: [RegExp, string][] = [
   [/\bTHURSDA\b/, "THURSDAY"],
   [/\bMODAY\b/, "MONDAY"],
   [/\b(\d{1,2})A M\b/, "$1AM"],
+  [/\bHOILDAYS\b/, "HOLIDAYS"],
 ];
 
 // Text that says nothing about when the rule applies.
@@ -97,7 +101,31 @@ const ALWAYS: Period[] = [{ days: ALL_DAYS, startMinute: 0, endMinute: 24 * 60 }
 const TIME = String.raw`(?:NOON|MIDNIGHT|\d{1,2}(?::\d{2})?\s*(?:AM|PM)?)`;
 const TIME_RANGE = new RegExp(String.raw`(?<![\w:])(${TIME})\s*(?:-|TO\b\s*-?)\s*(${TIME})(?![\w:])`, "g");
 
+const MONTHS: Record<string, number> = {
+  JAN: 1, JANUARY: 1, FEB: 2, FEBRUARY: 2, MAR: 3, MARCH: 3, APR: 4, APRIL: 4,
+  MAY: 5, JUN: 6, JUNE: 6, JUL: 7, JULY: 7, AUG: 8, AUGUST: 8,
+  SEP: 9, SEPT: 9, SEPTEMBER: 9, OCT: 10, OCTOBER: 10, NOV: 11, NOVEMBER: 11, DEC: 12, DECEMBER: 12,
+};
+const DAYS_IN_MONTH = [0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const MONTH = `(${Object.keys(MONTHS).join("|")})`;
+// A day number, but not the hour in "AUG 9AM-MIDNIGHT"
+const MONTH_DAY = String.raw`(?: (\d{1,2})(?![\d:]| ?[AP]M\b))?`;
+// "MAY 15 - SEPT 30" or whole months: "APRIL-OCTOBER"
+const SEASON = new RegExp(String.raw`\b${MONTH}${MONTH_DAY} ?- ?${MONTH}${MONTH_DAY}\b`, "g");
+
 class ParseError extends Error {}
+
+function toSeason([text, fromMonth, fromDay, toMonth, toDay]: RegExpMatchArray): Season {
+  if ((fromDay === undefined) !== (toDay === undefined)) throw new ParseError(`Unclear dates: "${text}"`);
+  const toMonthDay = (month: string, day: string | undefined, isEnd: boolean): MonthDay => {
+    const number = MONTHS[month]!;
+    const last = DAYS_IN_MONTH[number]!;
+    const value = day === undefined ? (isEnd ? last : 1) : Number(day);
+    if (value < 1 || value > last) throw new ParseError(`Unclear dates: "${text}"`);
+    return { month: number, day: value };
+  };
+  return { from: toMonthDay(fromMonth!, fromDay, false), to: toMonthDay(toMonth!, toDay, true) };
+}
 
 // "9:30AM" -> 570. `defaultPeriod` covers "9:30-11AM", where AM is written once.
 function toMinutes(time: string, defaultPeriod?: string): number | null {
@@ -271,6 +299,16 @@ function readRule(text: string): ParsedRule {
   const commercialText = /^COMMERCIAL VEHICLES ONLY(?: OTHERS NO STANDING)?\b/;
   const commercialOnly = category === "LOADING_ONLY" || commercialText.test(rest);
   rest = rest.replace(commercialText, " ");
+  // "MAY 15 - SEPT 30": only then. A second season ("JUNE-AUG ... SEPT-MAY")
+  // would need a rule for each, so those stay unparsed.
+  const seasons = [...rest.matchAll(SEASON)];
+  if (seasons.length > 1) throw new ParseError("More than one season");
+  const season = seasons[0] ? toSeason(seasons[0]) : null;
+  if (seasons[0]) rest = rest.replace(seasons[0][0], " ");
+  // "SATURDAY SUNDAY & HOLIDAYS" on seasonal signs: also all day on holidays
+  const holidays = season !== null && /(?:^|[\s&])HOLIDAYS\b/.test(rest);
+  if (holidays) rest = rest.replace(/&?\s*\bHOLIDAYS\b/, " ");
+
   const schoolDaysOnly = /\bSCHOOL DAYS\b/.test(rest);
   // School days are weekdays. Any other day next to it makes the days unclear.
   if (schoolDaysOnly) rest = rest.replace(/\bSCHOOL DAYS\b/, " MONDAY-FRIDAY ");
@@ -278,12 +316,19 @@ function readRule(text: string): ParsedRule {
 
   const always =
     (rest === "ANYTIME" && category !== "STREET_CLEANING") || (rest === "" && bareMeansAlways);
-  const periods = always ? ALWAYS : parseSchedule(rest);
-  return { category, periods, schoolDaysOnly, commercialOnly, limitMinutes };
+  // Seasonal signs with days but no times mean all day: "SATURDAY SUNDAY"
+  const allDayOn = season && !TIME_RANGE.test(rest) ? parseDays(rest) : null;
+  TIME_RANGE.lastIndex = 0;
+  const periods = always
+    ? ALWAYS
+    : allDayOn
+      ? [{ days: allDayOn, startMinute: 0, endMinute: 24 * 60 }]
+      : parseSchedule(rest);
+  return { category, periods, schoolDaysOnly, commercialOnly, limitMinutes, season, holidays };
 }
 
 export function parseSign(description: string): ParseResult {
-  let text = description.toUpperCase().trim();
+  let text = description.toUpperCase().replace(/[–—]/g, "-").trim();
   if (NOT_A_RULE.some((pattern) => pattern.test(text))) return { ok: true, rule: null };
 
   for (const [typo, fix] of TYPO_FIXES) text = text.replace(typo, fix);

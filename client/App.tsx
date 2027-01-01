@@ -28,6 +28,7 @@ import {
 import { AboutPanel } from "./src/components/AboutPanel";
 import { FinderPanel } from "./src/components/FinderPanel";
 import { InfoPanel, type Selection } from "./src/components/InfoPanel";
+import { PhoneSheet } from "./src/components/PhoneSheet";
 import { LayerBar } from "./src/components/LayerBar";
 import { Legend } from "./src/components/Legend";
 import { Planner } from "./src/components/Planner";
@@ -268,7 +269,7 @@ export default function App() {
     setSelection({ type: "loading" });
     try {
       const nearby = await fetchNearby(point, forPlan, request.signal);
-      setSelection({ type: "nearby", nearby, plan: forPlan, find });
+      setSelection({ type: "nearby", nearby, plan: forPlan, find, point });
       return nearby.insideNyc;
     } catch {
       if (!request.signal.aborted) setSelection({ type: "error" });
@@ -339,6 +340,80 @@ export default function App() {
       }}
     />
   );
+
+  const panel =
+    isPlanning && plan ? (
+      <Planner
+        plan={plan}
+        onChange={changePlan}
+        onReset={() => {
+          changePlan(destination ? getDefaultPlan(getNycNow()) : null);
+          setIsPlanning(false);
+        }}
+        onDone={() => setIsPlanning(false)}
+      />
+    ) : selection ? (
+      <InfoPanel selection={selection} onClose={closeSelection} />
+    ) : finder ? (
+      <FinderPanel
+        kind={finder}
+        finds={finds}
+        day={findDay}
+        onChangeDay={setFindDay}
+        time={findTime}
+        onChangeTime={setFindTime}
+        onClose={() => changeFinder(null)}
+      />
+    ) : destination && plan ? (
+      <SpotsPanel
+        destination={destination}
+        plan={plan}
+        sweepDay={sweepDay}
+        sweeps={sweepDay === null ? null : sweepsAhead}
+        earlyMinutes={earlyMinutes}
+        onChangeEarly={setEarlyMinutes}
+        walkMinutes={walkMinutes}
+        spots={spots}
+        onChangeWalk={changeWalk}
+        onChangeSweepDay={changeSweepDay}
+        onChangeStay={(minutes) =>
+          changePlan({ ...plan, durationMinutes: minutes })
+        }
+        onPickTime={(start) =>
+          sweepDay === null
+            ? changePlan({ ...plan, ...start })
+            : setPickedTime(start)
+        }
+        onOpenPlanner={openPlanner}
+        onSelect={selectSpot}
+      />
+    ) : showAbout ? (
+      <AboutPanel onClose={closeAbout} />
+    ) : (
+      rulesVisible &&
+      !rulesHidden && (
+        <Legend
+          when={plan && formatPlanRange(plan, getNycNow())}
+          hiddenStatuses={hiddenStatuses}
+          onToggle={(status) =>
+            setHiddenStatuses(toggle(hiddenStatuses, status))
+          }
+        />
+      )
+    );
+  // Which panel shows, so a new one opens at full size on phones.
+  const panelKey =
+    isPlanning && plan
+      ? "plan"
+      : selection
+        ? `info-${idOf(selection)}`
+        : finder
+          ? `find-${finder}`
+          : destination && plan
+            ? `spots-${idOf(destination)}`
+            : showAbout
+              ? "about"
+              : null;
 
   return (
     <View style={styles.screen}>
@@ -427,64 +502,10 @@ export default function App() {
       </View>
 
       <View style={[styles.bottom, isWide && styles.bottomWide]}>
-        {isPlanning && plan ? (
-          <Planner
-            plan={plan}
-            onChange={changePlan}
-            onReset={() => {
-              changePlan(destination ? getDefaultPlan(getNycNow()) : null);
-              setIsPlanning(false);
-            }}
-            onDone={() => setIsPlanning(false)}
-          />
-        ) : selection ? (
-          <InfoPanel selection={selection} onClose={closeSelection} />
-        ) : finder ? (
-          <FinderPanel
-            kind={finder}
-            finds={finds}
-            day={findDay}
-            onChangeDay={setFindDay}
-            time={findTime}
-            onChangeTime={setFindTime}
-            onClose={() => changeFinder(null)}
-          />
-        ) : destination && plan ? (
-          <SpotsPanel
-            destination={destination}
-            plan={plan}
-            sweepDay={sweepDay}
-            sweeps={sweepDay === null ? null : sweepsAhead}
-            earlyMinutes={earlyMinutes}
-            onChangeEarly={setEarlyMinutes}
-            walkMinutes={walkMinutes}
-            spots={spots}
-            onChangeWalk={changeWalk}
-            onChangeSweepDay={changeSweepDay}
-            onChangeStay={(minutes) =>
-              changePlan({ ...plan, durationMinutes: minutes })
-            }
-            onPickTime={(start) =>
-              sweepDay === null
-                ? changePlan({ ...plan, ...start })
-                : setPickedTime(start)
-            }
-            onOpenPlanner={openPlanner}
-            onSelect={selectSpot}
-          />
-        ) : showAbout ? (
-          <AboutPanel onClose={closeAbout} />
+        {isWide || !panelKey ? (
+          panel
         ) : (
-          rulesVisible &&
-          !rulesHidden && (
-            <Legend
-              when={plan && formatPlanRange(plan, getNycNow())}
-              hiddenStatuses={hiddenStatuses}
-              onToggle={(status) =>
-                setHiddenStatuses(toggle(hiddenStatuses, status))
-              }
-            />
-          )
+          <PhoneSheet resetKey={panelKey}>{panel}</PhoneSheet>
         )}
       </View>
 
@@ -626,3 +647,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.black,
   },
 });
+
+// A number for each object, to tell one panel's contents from the next.
+const objectIds = new WeakMap<object, number>();
+let nextObjectId = 0;
+function idOf(value: object) {
+  if (!objectIds.has(value)) objectIds.set(value, nextObjectId++);
+  return objectIds.get(value);
+}

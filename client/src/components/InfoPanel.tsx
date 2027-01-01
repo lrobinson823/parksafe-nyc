@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import type { FindInfo, Nearby, Place, Rule, StreetSide, WeekTime } from "../api";
+import type { FindInfo, Nearby, Place, Point, Rule, StreetSide, WeekTime } from "../api";
 import { describeFind, formatSweep, SIDES } from "../finds";
 import { formatFieldName, formatFieldValue, formatStreet } from "../format";
 import { LAYER_ICONS } from "../icons";
@@ -8,6 +8,7 @@ import { LAYERS } from "../layers";
 import { formatPlanRange, getNycNow, type Plan } from "../plan";
 import { colors } from "../theme";
 import { getVerdict } from "../verdict";
+import { Directions } from "./Directions";
 import { Icon } from "./Icon";
 import { RuleRow } from "./RuleRow";
 
@@ -24,7 +25,7 @@ export type Selection =
   | { type: "place"; place: Place }
   | { type: "loading" }
   | { type: "error" }
-  | { type: "nearby"; nearby: Nearby; plan: Plan | null; find: FindInfo | null };
+  | { type: "nearby"; nearby: Nearby; plan: Plan | null; find: FindInfo | null; point: Point };
 
 export function InfoPanel({ selection, onClose }: { selection: Selection; onClose: () => void }) {
   return (
@@ -64,6 +65,7 @@ function PlaceInfo({ place }: { place: Place }) {
       <Text role="heading" style={styles.heading}>
         {place.name === place.name.toUpperCase() ? formatStreet(place.name) : place.name}
       </Text>
+      {place.point && <Directions to={place.point} label={place.name} />}
       {fields.map(([name, value]) => (
         <View key={name} style={styles.field}>
           <Text style={styles.fieldName}>{name}</Text>
@@ -94,9 +96,10 @@ interface NearbyInfoProps {
   nearby: Nearby;
   plan: Plan | null;
   find: FindInfo | null;
+  point: Point;
 }
 
-function NearbyInfo({ nearby, plan, find }: NearbyInfoProps) {
+function NearbyInfo({ nearby, plan, find, point }: NearbyInfoProps) {
   const [showAll, setShowAll] = useState(false);
   if (!nearby.insideNyc) {
     return (
@@ -127,6 +130,7 @@ function NearbyInfo({ nearby, plan, find }: NearbyInfoProps) {
           </Text>
         ))}
       </View>
+      <Directions to={point} label={curb ? formatStreet(curb.street) : "this spot"} />
       {hydrantFeet !== null && hydrantFeet <= HYDRANT_WARNING_FEET && (
         <Text style={styles.warning}>
           Hydrant about {hydrantFeet} feet away. Keep at least 15 feet clear.

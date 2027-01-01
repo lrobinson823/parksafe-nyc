@@ -55,6 +55,12 @@ export type SignCategory =
   | "LOADING_ONLY"
   | "RESERVED";
 
+// Both ends included: May 15 - Sept 30
+export interface Season {
+  from: { month: number; day: number };
+  to: { month: number; day: number };
+}
+
 export interface Rule {
   text: string; // NYC's original wording
   category: SignCategory | null; // null = we couldn't read the sign
@@ -62,6 +68,8 @@ export interface Rule {
   schoolDaysOnly: boolean;
   commercialOnly: boolean;
   limitMinutes: number | null;
+  season: Season | null; // Only part of the year
+  holidays: boolean; // Also all day on holidays, in season
   active: boolean | null; // At the start of the stay. null = we couldn't read the sign
   changesAt: WeekTime | null;
   applies: boolean | null; // At any time during the stay
@@ -105,6 +113,7 @@ export interface Place {
   kind: LayerKind;
   name: string;
   details: Record<string, unknown>;
+  point?: Point; // Where it is, for directions
 }
 
 // Somewhere to go

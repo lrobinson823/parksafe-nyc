@@ -12,6 +12,8 @@ function rule(fields: Partial<Rule>): Rule {
     schoolDaysOnly: false,
     commercialOnly: false,
     limitMinutes: null,
+    season: null,
+    holidays: false,
     active: false,
     changesAt: { day: 1, minute: 540 },
     applies: fields.active === undefined ? false : fields.active,

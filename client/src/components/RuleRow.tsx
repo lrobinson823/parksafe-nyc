@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 import type { Rule, WeekTime } from "../api";
-import { formatChange, formatPeriods, formatRuleTitle } from "../format";
+import { formatChange, formatPeriods, formatRuleTitle, formatSeason } from "../format";
 import { colors } from "../theme";
 import { isParkable } from "../verdict";
 
@@ -24,6 +24,7 @@ interface RuleRowProps {
 export function RuleRow({ rule, start, isPlanned }: RuleRowProps) {
   const badge = getBadge(rule, isPlanned);
   const change = formatChange(rule, start);
+  const season = rule.active === null ? null : formatSeason(rule);
   return (
     <View style={styles.row}>
       <View style={styles.text}>
@@ -32,6 +33,7 @@ export function RuleRow({ rule, start, isPlanned }: RuleRowProps) {
           {rule.active === null ? `“${rule.text}”` : formatPeriods(rule.periods)}
           {rule.schoolDaysOnly && " (school days)"}
         </Text>
+        {season && <Text style={styles.detail}>{season}</Text>}
         {change && <Text style={styles.detail}>{change}</Text>}
       </View>
       <View style={[styles.badge, { backgroundColor: badge.background }]}>

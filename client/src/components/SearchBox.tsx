@@ -2,6 +2,7 @@ import { type ComponentRef, useEffect, useEffectEvent, useRef, useState } from "
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { searchPlaces, type Destination, type Point } from "../api";
+import { formatMiles } from "../format";
 import { ICON_SIZE, SEARCH_ICON } from "../icons";
 import { colors } from "../theme";
 
@@ -15,7 +16,8 @@ interface SearchBoxProps {
   onClear: () => void;
 }
 
-type Results = { text: string; places: Destination[] | null }; // null = failed
+// places: null = failed. near: where distances are measured from
+type Results = { text: string; places: Destination[] | null; near?: Point };
 
 export function SearchBox({ destination, getNear, onSelect, onClear }: SearchBoxProps) {
   const [text, setText] = useState("");
@@ -27,17 +29,18 @@ export function SearchBox({ destination, getNear, onSelect, onClear }: SearchBox
   const canSearch = isOpen && query.length >= MIN_LETTERS;
 
   // Only typing starts a search, not moving the map
-  const search = useEffectEvent((value: string, signal: AbortSignal) =>
-    searchPlaces(value, getNear(), signal),
-  );
+  const search = useEffectEvent(async (value: string, signal: AbortSignal) => {
+    const near = getNear();
+    return { near, places: await searchPlaces(value, near, signal) };
+  });
 
   useEffect(() => {
     if (!canSearch) return;
     const request = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const places = await search(query, request.signal);
-        setResults({ text: query, places });
+        const { near, places } = await search(query, request.signal);
+        setResults({ text: query, places, near });
       } catch {
         if (!request.signal.aborted) setResults({ text: query, places: null });
       }
@@ -108,11 +111,16 @@ export function SearchBox({ destination, getNear, onSelect, onClear }: SearchBox
                 onPress={() => select(place)}
                 style={styles.result}
               >
-                <Text numberOfLines={1} style={styles.name}>
-                  {place.name}
-                </Text>
+                <View style={styles.nameRow}>
+                  <Text numberOfLines={1} style={styles.name}>
+                    {place.name}
+                  </Text>
+                  {results.near && (
+                    <Text style={styles.distance}>{formatMiles(results.near, place)}</Text>
+                  )}
+                </View>
                 {place.area !== "" && (
-                  <Text numberOfLines={1} style={styles.area}>
+                  <Text numberOfLines={2} style={styles.area}>
                     {place.area}
                   </Text>
                 )}
@@ -179,7 +187,9 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.line,
   },
-  name: { color: colors.black, fontSize: 15, fontWeight: "600" },
+  nameRow: { flexDirection: "row", alignItems: "baseline", gap: 8 },
+  name: { flex: 1, color: colors.black, fontSize: 15, fontWeight: "600" },
+  distance: { color: colors.gray, fontSize: 13, fontVariant: ["tabular-nums"] },
   area: { color: colors.gray, fontSize: 13 },
   message: { color: colors.gray, fontSize: 14, padding: 14 },
 });
