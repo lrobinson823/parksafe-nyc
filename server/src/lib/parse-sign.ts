@@ -73,6 +73,11 @@ const NOISE: RegExp[] = [
   /\bNO ENGINE IDLING MAX FINE \$\d+/,
   /\(PRIVATE SCHOOL SIGN\)/,
   /\(ARROW\)/,
+  // Paperwork notes from the sign catalog
+  /\((?:THIS SMO )?REQUIRES (?:TP&M )?D\/C APPROVAL\)/,
+  /\(?REVISED \d{1,2}\/\d{1,2}\/\d{2,4}\)?/,
+  // Authorized vehicles are exempt, but regular drivers never are
+  /\bEXCEPT AUTHORIZED VEHICLES\b/,
 ];
 
 // Signs that give information but no parking rule. Only texts that are
@@ -93,6 +98,14 @@ const NOT_A_RULE: RegExp[] = [
   // How to position the car, not whether it may park
   /^(?:BACK IN )?(?:ANGLE|\d+ DEG(?:REE)?) PARKING ONLY\b/,
   /^PARALLEL PARKING ONLY\b/,
+  // Road markers
+  /^(?:DIAMOND|YELLOW) DELINEATOR\b/,
+  /^(?:CHEVRON )?HAZARD MARKER\b/,
+  /^CARSHARE\s+SIGN \(INFORMATION\b/,
+  /^WARNING THERE ARE NO TAXI DISPATCHERS\b/,
+  // A plate that lifts a time limit during street cleaning. Ignoring it keeps
+  // the time limit, the stricter reading.
+  /^LIMITED PARKING IS NOT IN EFFECT ABOVE TIMES\b/,
 ];
 
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
@@ -244,6 +257,16 @@ const HEADERS: Header[] = [
     bareMeansAlways: true,
   },
   {
+    // More bus and van stops, including the city's templates whose days and
+    // times were never filled in: those are taken as always
+    pattern:
+      /^BUS STOP SIGN \(BUS & HANDICAP SYMBOLS\) \(GENERIC PANEL\)$|^"?DAY"? ?- ?"?DAY"? XYY-XYY\b.*$|^NO STANDING\b.*\b(?:ACCESS-A-RIDE BUS STOP|HANDICAP EXPRESS BUS|COMMUTER VAN STOP|ZZZ-ZZZ XX:XXYY-XX:XXYY)\b.*$/,
+    category: "NO_STANDING",
+    bareMeansAlways: true,
+  },
+  { pattern: /^NO STOPPING\s*\(FOR BUS STOP ONLY\)$/, category: "NO_STOPPING", bareMeansAlways: true },
+  { pattern: /^NO PARKING\s*\(FOR BUS STOP ONLY\)$/, category: "NO_PARKING", bareMeansAlways: true },
+  {
     pattern: /^NO STANDING (?:FIRE ZONE|HOTEL LOADING ZONE)\b/,
     category: "NO_STANDING",
     bareMeansAlways: true,
@@ -265,7 +288,7 @@ const HEADERS: Header[] = [
 // may park. The name can be anything, so it's only checked for words that
 // suggest a condition we failed to read.
 const RESERVED =
-  /^(?:STAR \(SYMBOL\) (?:AVO|AUTHORIZED VEHICLES? ONLY)|CROSS \(SYMBOL\) (?:AMBULANCE|AMBULETTE|DOCTOR LICENSE PLATES) ONLY|TAXI HAIL(?:ING)? \(SYMBOL\) TAXI STAND|CAR \(SYMBOL\) CARSHARE PARKING ONLY OTHERS NO STANDING ANYTIME|BUS \(SYMBOL\) (?:NON-)?MTA BUS LAYOVER ONLY)\b/;
+  /^(?:STAR \(SYMBOL\) (?:AVO|AUTHORIZED VEHICLES? ONLY)|CROSS \(SYMBOL\) (?:AMBULANCE|AMBULETTE|DOCTOR LICENSE PLATES) ONLY|TAXI HAIL(?:ING)? \(SYMBOL\) TAXI STAND|CAR \(SYMBOL\) CARSHARE PARKING ONLY OTHERS NO STANDING ANYTIME|BUS \(SYMBOL\) (?:NON-)?MTA BUS LAYOVER ONLY|PRESS \(SYMBOL\) NYP LICENSE PLATES ONLY|STAR \(SYMBOL\) NYS ROAD TEST ONLY|TAXI \(SYMBOL\) TAXI(?:\/FHV)? RELIEF STAND 1 HOUR LIMIT|FHV \(SYMBOL\) (?:FOR-HIRE VEHICLES ONLY|TAXI\/FHV PICK-UP\/DROP-OFF ONLY)|ELECTRIC VEHICLE \(SYMBOL\) ELECTRIC VEHICLE CHARGING ONLY|CURBSIDE EV CHARGING SIGN W\/ (?:INFORMATION|SYMBOLS))(?![\w/])/;
 const CONDITION_WORDS =
   /\d|\b(?:EXCEPT|DAYS?|HOLIDAYS?|HOURS?|NOON|MIDNIGHT|AM|PM|ANYTIME|OTHERS?|SUN|MON|TUES?|WED|THU|THURS?|FRI|SAT)\b|\b(?:SUN|MON|TUES|WEDNES|THURS|FRI|SATUR)DAYS?\b|\b(?:JAN|FEB|MAR|APR|MAY|JUNE?|JULY?|AUG|SEPT?|OCT|NOV|DEC)(?:UARY|RUARY|CH|IL|UST|EMBER|TEMBER|OBER)?\b/;
 const SCHEDULE_START = new RegExp(

@@ -155,3 +155,53 @@ describe("seasonal signs", () => {
     expect(parseSign("NO PARKING SATURDAY SUNDAY & HOLIDAYS").ok).toBe(false);
   });
 });
+
+describe("bus stops, reserved spaces and markers", () => {
+  const always = (category: string) => ({ category, periods: ALWAYS });
+
+  // Every text here is copied from the real dataset.
+  it.each([
+    ["BUS STOP SIGN (BUS & HANDICAP SYMBOLS) (GENERIC PANEL)", always("NO_STANDING")],
+    ["DAY - DAY XYY-XYY (FOR BUS STOP ONLY)", always("NO_STANDING")],
+    ['"DAY" THRU "DAY" XYY-XYY', always("NO_STANDING")],
+    ["NO STANDING W/ SINGLE ARROW ZZZ THRU ZZZ XX:XXYY-XX:XXYY W/ BUS & HANDICAP (SYMBOLS) (TWO ROUTES) (DAYS AND TIMES TO BE SPECIFIED)", always("NO_STANDING")],
+    ["NO STANDING W/ SINGLE ARROW W/ (ACCESS-A-RIDE SYMBOL) ACCESS-A-RIDE BUS STOP (REVISED 2/18/2004)", always("NO_STANDING")],
+    ["NO STANDING (SINGLE ARROW) HANDICAP EXPRESS BUS W/ 4 ROUTES + (15 X 12 4 ROUTE RIDER - IF NECESSARY) REVISED 3/25/92", always("NO_STANDING")],
+    ["NO STANDING <-->/COMMUTER VAN STOP VAN(SYMBOL)/AUTHORIZED COMMUTER VANS ONLY", always("NO_STANDING")],
+    ["NO STOPPING <-> (FOR BUS STOP ONLY)", always("NO_STOPPING")],
+    ["NO PARKING <-> (FOR BUS STOP ONLY)", always("NO_PARKING")],
+    ["NO STANDING ANYTIME EXCEPT AUTHORIZED VEHICLES <-------> (REQUIRES TP&M D/C APPROVAL)", always("NO_STANDING")],
+    ["NO STANDING 7AM-7PM MON THRU FRI EXCEPT AUTHORIZED VEHICLES <------>", { category: "NO_STANDING", periods: [{ days: WEEKDAYS, startMinute: 420, endMinute: 1140 }] }],
+    ["PRESS (SYMBOL) NYP LICENSE PLATES ONLY --> (SUPERSEDES PS-18EA)", always("RESERVED")],
+    ["PRESS (SYMBOL) NYP LICENSE PLATES ONLY MONDAY-FRIDAY 7AM-7PM --> (SUPERSEDES PS-57EA)", { category: "RESERVED", periods: [{ days: WEEKDAYS, startMinute: 420, endMinute: 1140 }] }],
+    ["STAR (SYMBOL) NYS ROAD TEST ONLY MONDAY-FRIDAY 8AM-5PM <-> (SUPERSEDES PS-278E)", { category: "RESERVED", periods: [{ days: WEEKDAYS, startMinute: 480, endMinute: 1020 }] }],
+    ["TAXI (SYMBOL) TAXI/FHV RELIEF STAND 1 HOUR LIMIT -->", always("RESERVED")],
+    ["TAXI (SYMBOL) TAXI RELIEF STAND 1 HOUR LIMIT 7AM-7PM ALL DAYS -->", { category: "RESERVED", periods: [{ days: ALL_DAYS, startMinute: 420, endMinute: 1140 }] }],
+    ["FHV (SYMBOL) FOR-HIRE VEHICLES ONLY MONDAY-FRIDAY 4PM-MIDNIGHT <-> (SUPERSEDES SP-563B)", { category: "RESERVED", periods: [{ days: WEEKDAYS, startMinute: 960, endMinute: 1440 }] }],
+    ["FHV (SYMBOL) TAXI/FHV PICK-UP/DROP-OFF ONLY <->", always("RESERVED")],
+    ["ELECTRIC VEHICLE (SYMBOL) ELECTRIC VEHICLE CHARGING ONLY -->", always("RESERVED")],
+    ["CURBSIDE EV CHARGING SIGN W/ INFORMATION", always("RESERVED")],
+  ])("reads %s", (text, expected) => {
+    const result = parseSign(text);
+    expect(result.ok && result.rule).toMatchObject(expected);
+  });
+
+  it.each([
+    "DIAMOND DELINEATOR (BLANK) MAY BE USED AS SUBSTITUTE OR REPLACMENT FOR W14-2A & W14-2B (REVISED 4/24/2013)",
+    "HAZARD MARKER (RIGHT) (SUPERSEDES SW-199R)",
+    "CHEVRON HAZARD MARKER (LEFT ARROW)",
+    "CARSHARE SIGN (INFORMATION - BLUE LETTERING SIDEWALK FACING) (SUPERSEDED BY SI-2011G)",
+    "LIMITED PARKING IS NOT IN EFFECT ABOVE TIMES (TO BE USED ONLY FOR CONFLICTING STREET CLEANING AND FREE LIMITED TIME PARKING REGULATIONS) (SUPERSEDES SP-1D)",
+  ])("knows %s is not a rule", (text) => {
+    expect(parseSign(text)).toEqual({ ok: true, rule: null });
+  });
+
+  it.each([
+    "PARKING PERMITTED TUESDAY 8AM-6PM ONLY <-> (SUPERSEDES SP-154D)",
+    "NEIGHBORHOOD LOADING ZONE RULES SIGN",
+    "FHV (SYMBOL) TAXI/FHV 8AM-10PM ALL DAYS PICK-UP/DROP-OFF ONLY -->",
+    "OTHER TIMES (REQUIRES TP&M D/C APPROVAL)",
+  ])("still refuses %s", (text) => {
+    expect(parseSign(text).ok).toBe(false);
+  });
+});
