@@ -119,7 +119,7 @@ async function importSigns(): Promise<void> {
       console.log(`${curb.unplacedSides} of ${curb.sideCount} block sides can't be placed`);
       await tx.importRun.create({ data: { signCount: rows.length, unparsedCount } });
     },
-    { timeout: 5 * 60_000 },
+    { maxWait: 60_000, timeout: 20 * 60_000 },
   );
 
   console.log(`Skipped ${allRows.length - rows.length} signs that aren't parking rules`);

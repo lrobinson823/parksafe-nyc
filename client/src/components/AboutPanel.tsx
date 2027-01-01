@@ -126,9 +126,6 @@ export function AboutPanel({ onClose }: { onClose: () => void }) {
         <Pressable role="button" onPress={onClose} style={styles.button}>
           <Text style={styles.buttonText}>Start parking smarter</Text>
         </Pressable>
-        <Text style={styles.credit}>
-          Created by <Text style={styles.creditName}>Lamar Robinson</Text>
-        </Text>
       </ScrollView>
     </View>
   );
@@ -170,8 +167,6 @@ const styles = StyleSheet.create({
   pointLabel: { color: colors.black, fontWeight: "700" },
   after: { marginTop: 4 },
   note: { color: colors.gray, fontSize: 12, lineHeight: 17, marginTop: 4 },
-  credit: { color: colors.gray, fontSize: 12, textAlign: "center", marginTop: 2 },
-  creditName: { color: colors.black, fontWeight: "700" },
   button: {
     alignItems: "center",
     justifyContent: "center",

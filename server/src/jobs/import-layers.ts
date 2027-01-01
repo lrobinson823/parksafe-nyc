@@ -41,7 +41,7 @@ async function replaceLayer<Row>(
       }
       await tx.layerImportRun.create({ data: { kind, rowCount: rows.length } });
     },
-    { maxWait: 60_000, timeout: 5 * 60_000 },
+    { maxWait: 60_000, timeout: 20 * 60_000 },
   );
 }
 
